@@ -7,6 +7,7 @@ import { Ground, isSolid, MAP_W, MAP_H } from '../world/map';
 import { CAMP } from '../world/woods';
 import { MobKind, MobDef, SPAWNS, BOSS_HOME, spawnCount, tuned } from '../game/monsters';
 import { settings, Difficulty } from '../settings';
+import { sfx } from '../sfx';
 import type { WildsNet } from '../net/wilds';
 
 const T = TILE;
@@ -105,6 +106,11 @@ export class WoodsMonsters {
   /** Shared with the family right now? */
   get shared() {
     return !!this.net && !this.net.denied;
+  }
+
+  /** Is Christoffel up and about? */
+  get bossAwake() {
+    return this.mobs.some((m) => m.kind === 'christoffel' && m.mode !== 'sleep');
   }
 
   /** Does this device move the monsters? */
@@ -383,9 +389,11 @@ export class WoodsMonsters {
     }
     m.g.destroy();
     m.bar.destroy();
+    sfx.poof();
   }
 
   private notice(m: Mob) {
+    sfx.grr();
     const c = this.middle(m);
     const t = this.scene.add
       .text(c.x, c.y - m.def.size * T * 0.6, '!', { fontFamily: FONT, fontSize: m.kind === 'christoffel' ? '28px' : '18px', fontStyle: '700', color: '#ffe066', stroke: hex(0x3a2a1a), strokeThickness: 4, resolution: DPR * 2.5 })
