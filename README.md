@@ -35,6 +35,10 @@ Firebase setup for the shared farm: see [docs/firebase-setup.md](docs/firebase-s
 
 How to play: tap a spot to walk there, tap something to use it. On a keyboard, use
 WASD or the arrow keys to walk and Space or E to use what is in front of you.
+Prefer a joystick? In the Storehouse, press **Walk: tap a spot** to switch to **Walk: joystick**:
+put a finger (or the mouse) down anywhere and drag, and a circle appears that walks your farmer
+that way. A quick tap on a plot, the well or a building still uses it. Each player's choice is
+remembered on their own phone or computer.
 
 | Phase | What it adds |
 | --- | --- |
