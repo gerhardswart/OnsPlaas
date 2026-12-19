@@ -40,12 +40,12 @@ export interface Prop {
 }
 
 export const PROPS: Prop[] = [
-  { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Farmhouse kitchen', note: 'Kitchen Rush cooking opens here in Phase 3.' },
+  { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Kitchen: cook meals', note: 'Cook meals in Kitchen Rush.' },
   { kind: 'shed', x: 3, y: 2, w: 2, h: 2, label: 'Seed shed', note: 'Pick which seeds to plant.' },
   { kind: 'board', x: 10, y: 2, w: 1, h: 1, label: 'Wish board', note: 'Fill villager wishes to earn hearts.' },
-  { kind: 'barn', x: 3, y: 14, w: 4, h: 3, label: 'Barn', note: 'Animals and Animal Round-up arrive in Phase 3.' },
-  { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse', note: 'A family project will repair this.' },
-  { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Festival bell', note: 'Festival mini games arrive in Phase 3.' },
+  { kind: 'barn', x: 3, y: 14, w: 4, h: 3, label: 'Barn: Animal Round-up', note: 'Round up the runaway animals.' },
+  { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse: project', note: 'A family project will repair this.' },
+  { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Harvest Rush', note: 'Ring the bell for Harvest Rush.' },
   { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
 ];
@@ -56,6 +56,8 @@ export const POND = { x: 19, y: 14, w: 5, h: 4 };
 export const PEN = { x: 7, y: 14, w: 5, h: 4 };
 /** The first field. */
 export const FIELD = { x: 3, y: 6, w: 8, h: 5 };
+/** The second field, in the river meadow (opens when the bridge is fixed). */
+export const MEADOW_FIELD = { x: 27, y: 3, w: 2, h: 6 };
 /** Bridge tile over the river. */
 export const BRIDGE = { x: 26, y: 10 };
 export const RIVER_X = 26;
@@ -67,7 +69,13 @@ function hash(x: number, y: number) {
 }
 export { hash };
 
-export function buildGround(): Ground[][] {
+/** Which parts of the farm the family has opened up. */
+export interface Unlocks {
+  bridge: boolean;
+  greenhouse: boolean;
+}
+
+export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }): Ground[][] {
   const g: Ground[][] = [];
   for (let y = 0; y < MAP_H; y++) {
     const row: Ground[] = [];
@@ -103,6 +111,15 @@ export function buildGround(): Ground[][] {
     fill(p.x, p.y, p.w, p.h, '#');
   }
   g[PROPS.find((p) => p.kind === 'sign')!.y][27] = 'm';
+  if (open.bridge) {
+    // The bridge is fixed: the meadow becomes grass you can walk on, with its own field.
+    g[BRIDGE.y][BRIDGE.x] = '=';
+    for (let y = 1; y < MAP_H - 1; y++) for (let x = RIVER_X + 1; x < MAP_W; x++) g[y][x] = hash(x, y) < 0.25 ? 'f' : '.';
+    fill(RIVER_X + 1, BRIDGE.y, MAP_W - RIVER_X - 1, 1, '=');
+    fill(MEADOW_FIELD.x, MEADOW_FIELD.y, MEADOW_FIELD.w, MEADOW_FIELD.h, 'P');
+    for (let y = 0; y < MAP_H; y++) g[y][MAP_W - 1] = 'T';
+    for (const [x, y] of [[27, 14], [28, 17], [27, 1]]) g[y][x] = 'T';
+  }
 
   // A few trees inside the farm for shade and depth
   for (const [x, y] of [

@@ -14,7 +14,14 @@ import {
   sharedOf,
   WATER_MAX,
   waterOn,
+  giveOn,
+  unlocksOf,
+  plotOpen,
+  growSpeed,
+  secondsLeft,
 } from './state';
+import { PROJECTS, ProjectId, projectDef } from './projects';
+import { Recipe } from './items';
 import { STORAGE } from '../config';
 import { VILLAGERS } from './villagers';
 import { Remote, FeedItem, Member, Me } from '../net/remote';
@@ -227,8 +234,72 @@ class Store extends Phaser.Events.EventEmitter {
     if (growAll(this.s, this.now())) this.changed();
   }
 
+  /** A field plot the family can reach (meadow plots only once the bridge is fixed). */
   plot(x: number, y: number): Plot | undefined {
+    if (!plotOpen(this.s, x, y)) return undefined;
     return this.s.plots[plotKey(x, y)];
+  }
+
+  secondsLeft(x: number, y: number) {
+    const p = this.plot(x, y);
+    return p ? secondsLeft(p, this.now(), growSpeed(this.s)) : null;
+  }
+
+  unlocks() {
+    return unlocksOf(this.s);
+  }
+
+  /** Post a line on the family noticeboard (only on a family farm). */
+  event(text: string) {
+    this.remote?.post(text);
+  }
+
+  /** Run an action and tell the family about any project it finished. */
+  private applyAndCelebrate(op: Op, first?: () => void) {
+    const before = new Set(PROJECTS.filter((p) => this.s.projects[p.id]?.done).map((p) => p.id));
+    this.apply(op);
+    first?.();
+    const done = PROJECTS.filter((p) => this.s.projects[p.id]?.done && !before.has(p.id));
+    for (const p of done) this.remote?.post(p.doneLine);
+    if (done.length) this.emit('project-done', done.map((p) => p.id));
+    return done;
+  }
+
+  /** Give a project as many of `item` from the storehouse as it still needs. Returns how many. */
+  give(pid: ProjectId, item: ItemId): number {
+    let given = 0;
+    this.applyAndCelebrate(
+      (s, now) => {
+        const n = giveOn(s, pid, item, now);
+        if (s === this.s) given = n;
+      },
+      () => given > 0 && this.remote?.post(`gave ${given} ${itemName(item, given)} to "${projectDef(pid)!.name}"`),
+    );
+    return given;
+  }
+
+  /** Does the storehouse hold everything this recipe needs? */
+  canCook(r: Recipe) {
+    return Object.entries(r.need).every(([id, n]) => this.s.store[id as ItemId] >= (n ?? 0));
+  }
+
+  /** Take a recipe's ingredients out of the storehouse. Returns false if something is missing. */
+  takeIngredients(r: Recipe) {
+    if (!this.canCook(r)) return false;
+    this.apply((s) => {
+      if (!Object.entries(r.need).every(([id, n]) => s.store[id as ItemId] >= (n ?? 0))) return;
+      for (const [id, n] of Object.entries(r.need)) s.store[id as ItemId] -= n ?? 0;
+    });
+    return true;
+  }
+
+  /** Put several mini game rewards in the storehouse at once. */
+  addItems(items: Partial<Record<ItemId, number>>) {
+    const list = Object.entries(items).filter(([, n]) => (n ?? 0) > 0) as [ItemId, number][];
+    if (!list.length) return;
+    this.apply((s) => {
+      for (const [id, n] of list) addItemOn(s, id, n);
+    });
   }
 
   /** The one action a player takes on a field tile: plant, water or harvest, whichever fits. */
@@ -284,13 +355,15 @@ class Store extends Phaser.Events.EventEmitter {
     const w = this.s.wishes.find((x) => x.id === id);
     if (!w) return null;
     let filled = false;
-    this.apply((s, now) => {
-      const r = fillWishOn(s, id, now);
-      if (s === this.s) filled = !!r;
-    });
-    if (!filled) return null;
     const v = VILLAGERS[w.villager];
-    this.remote?.post(`filled ${v.name}'s wish (+${w.hearts} ♥)`);
+    this.applyAndCelebrate(
+      (s, now) => {
+        const r = fillWishOn(s, id, now);
+        if (s === this.s) filled = !!r;
+      },
+      () => filled && this.remote?.post(`filled ${v.name}'s wish (+${w.hearts} ♥)`),
+    );
+    if (!filled) return null;
     return { hearts: w.hearts, thanks: v.thanks };
   }
 

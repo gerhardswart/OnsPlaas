@@ -29,8 +29,96 @@ export function drawFish(g: G, golden = false) {
 
 /** Draw any storehouse item into a 48 x 48 box. */
 export function drawItem(g: G, id: ItemId) {
-  if (id === 'fish' || id === 'goldfish') drawFish(g, id === 'goldfish');
-  else drawCrop(g, id, 2);
+  switch (id) {
+    case 'fish':
+    case 'goldfish':
+      return drawFish(g, id === 'goldfish');
+    case 'egg':
+      return drawEggs(g);
+    case 'wool':
+      return drawWool(g);
+    case 'bread':
+      return drawBread(g);
+    case 'stew':
+    case 'soup':
+      return drawBowl(g, id === 'stew' ? 0xe07a2e : 0xf0a030, id === 'stew');
+    case 'pie':
+      return drawPie(g);
+    default:
+      return drawCrop(g, id, 2);
+  }
+}
+
+function drawEggs(g: G) {
+  g.fillStyle(C.strawLine, 1);
+  g.fillEllipse(24, 34, 38, 14);
+  g.fillStyle(C.straw, 1);
+  g.fillEllipse(24, 32, 34, 10);
+  for (const [x, y, c] of [[16, 25, 0xfffaf0], [31, 24, 0xf3dcc0], [24, 20, 0xfffaf0]] as const) {
+    g.fillStyle(c, 1);
+    g.fillEllipse(x, y, 13, 16);
+    g.fillStyle(C.white, 0.8);
+    g.fillCircle(x - 2, y - 4, 2);
+  }
+}
+
+function drawWool(g: G) {
+  g.fillStyle(0xd9cdb8, 1);
+  g.fillCircle(24, 28, 15);
+  g.fillStyle(0xf7f1e6, 1);
+  for (const [x, y, r] of [[16, 24, 8], [24, 18, 9], [32, 24, 8], [20, 31, 8], [29, 31, 8]] as const) g.fillCircle(x, y, r);
+  g.lineStyle(2, C.roof, 1);
+  g.lineBetween(14, 36, 34, 36);
+}
+
+function drawBread(g: G) {
+  g.fillStyle(0xb5702f, 1);
+  g.fillRoundedRect(7, 18, 34, 20, 9);
+  g.fillStyle(0xd99a4e, 1);
+  g.fillEllipse(24, 22, 34, 18);
+  g.lineStyle(2.5, 0xa65f24, 1);
+  for (const x of [16, 24, 32]) g.lineBetween(x - 3, 16, x + 3, 26);
+  g.fillStyle(C.white, 0.35);
+  g.fillEllipse(17, 18, 10, 4);
+}
+
+function drawBowl(g: G, soup: number, chunks: boolean) {
+  g.fillStyle(0x5b8fb8, 1);
+  g.fillEllipse(24, 26, 38, 14);
+  g.fillStyle(soup, 1);
+  g.fillEllipse(24, 25, 32, 10);
+  if (chunks) {
+    g.fillStyle(C.carrot, 1);
+    g.fillCircle(17, 25, 2.6);
+    g.fillCircle(28, 23, 2.6);
+    g.fillStyle(C.leaf, 1);
+    g.fillCircle(23, 26, 2);
+  } else {
+    g.fillStyle(C.cream, 0.9);
+    g.fillEllipse(26, 24, 10, 3);
+  }
+  g.fillStyle(0x6ea6d0, 1);
+  g.slice(24, 26, 19, 0, Math.PI, false);
+  g.fillPath();
+  g.fillStyle(C.white, 0.5);
+  g.fillEllipse(14, 32, 6, 3);
+  g.fillStyle(C.white, 0.7);
+  g.fillCircle(20, 13, 2);
+  g.fillCircle(27, 9, 2.5);
+}
+
+function drawPie(g: G) {
+  g.fillStyle(0xb5702f, 1);
+  g.fillEllipse(24, 30, 40, 16);
+  g.fillStyle(0xe3a85c, 1);
+  g.fillEllipse(24, 26, 38, 15);
+  g.fillStyle(C.berry, 1);
+  g.fillEllipse(24, 25, 28, 9);
+  g.lineStyle(3, 0xe3a85c, 1);
+  g.lineBetween(14, 25, 34, 25);
+  g.lineBetween(24, 21, 24, 29);
+  g.lineBetween(17, 22, 31, 28);
+  g.lineBetween(17, 28, 31, 22);
 }
 
 /** Place an item icon centred at (x, y), `size` wide. */

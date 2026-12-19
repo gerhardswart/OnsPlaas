@@ -83,8 +83,21 @@ export function drawGround(g: G, ground: Ground[][]) {
   g.fillStyle(C.flowerPink, 1);
   g.fillCircle(px + T * 0.95, py + ph - T * 0.95, 2.5);
 
-  // Broken bridge planks
   const bx = BRIDGE.x * T, by = BRIDGE.y * T;
+  if (ground[BRIDGE.y][BRIDGE.x] !== 'b') {
+    // The fixed bridge: river underneath, sturdy planks and rails on top
+    g.fillStyle(C.water, 1);
+    g.fillRect(bx + 4, by, T - 8, T);
+    g.fillStyle(C.woodDark, 1);
+    g.fillRect(bx - 6, by + 2, T + 12, T - 4);
+    g.fillStyle(C.wood, 1);
+    for (let i = 0; i < 5; i++) g.fillRect(bx - 4 + i * ((T + 8) / 5), by + 5, (T + 8) / 5 - 2, T - 10);
+    g.fillStyle(C.trunk, 1);
+    g.fillRect(bx - 6, by + 1, T + 12, 4);
+    g.fillRect(bx - 6, by + T - 5, T + 12, 4);
+    return;
+  }
+  // Broken bridge planks
   g.fillStyle(C.wood, 1);
   g.fillRect(bx - 4, by + 10, 14, T - 20);
   g.fillRect(bx + T - 10, by + 10, 14, T - 20);
@@ -151,7 +164,7 @@ export function drawTree(g: G, variant: number) {
 }
 
 /** Draw a building or prop with local (0,0) at its top-left tile corner. */
-export function drawProp(g: G, p: Prop) {
+export function drawProp(g: G, p: Prop, repaired = false) {
   const w = p.w * T, h = p.h * T;
   g.fillStyle(C.shadow, 0.16);
   g.fillEllipse(w / 2, h - 2, w * 0.95, T * 0.4);
@@ -279,6 +292,24 @@ export function drawProp(g: G, p: Prop) {
       g.lineBetween(0, T * 1.0, w / 2, T * 0.05);
       g.lineBetween(w, T * 1.0, w / 2, T * 0.05);
       g.lineBetween(T * 0.18, h * 0.55, w - T * 0.18, h * 0.55);
+      if (repaired) {
+        // Clean glass, with rows of seedlings inside and a little sparkle
+        g.fillStyle(C.soil, 1);
+        g.fillRect(T * 0.3, h - T * 0.75, w - T * 0.6, T * 0.35);
+        g.fillStyle(C.leafLight, 1);
+        for (let x = T * 0.45; x < w - T * 0.4; x += T * 0.32) {
+          g.fillEllipse(x - 3, h - T * 0.8, 7, 4);
+          g.fillEllipse(x + 3, h - T * 0.84, 7, 4);
+        }
+        g.fillStyle(C.flowerPink, 1);
+        g.fillCircle(T * 0.8, h * 0.5, 5);
+        g.fillStyle(C.flowerYellow, 1);
+        g.fillCircle(w - T * 0.9, h * 0.48, 5);
+        g.fillStyle(C.white, 0.9);
+        g.fillCircle(w * 0.35, T * 0.55, 3);
+        g.fillCircle(w * 0.7, T * 1.4, 2.5);
+        break;
+      }
       // broken panes
       g.fillStyle(C.grassDark, 1);
       g.fillTriangle(T * 1.05, T * 1.1, T * 1.9, T * 1.1, T * 1.2, T * 1.9);

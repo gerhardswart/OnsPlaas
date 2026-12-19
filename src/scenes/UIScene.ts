@@ -3,14 +3,15 @@ import { C, hex } from '../art/palette';
 import { button, text, u } from '../ui';
 import { DPR } from '../config';
 import { store } from '../game/store';
-import { canFill, FarmState, WATER_MAX } from '../game/state';
+import { canFill, FarmState, WATER_MAX, stillNeeds, projectReady } from '../game/state';
+import { PROJECTS, ProjectId } from '../game/projects';
 import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER } from '../game/items';
 import { VILLAGERS } from '../game/villagers';
 import { CritterSprite } from '../art/characters';
 import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop } from '../art/icons';
 import { drawProp } from '../art/world';
 import { PROPS } from '../world/map';
-import { settings, saveSettings } from '../settings';
+import { settings, saveSettings, Difficulty } from '../settings';
 import { sfx, unlockAudio } from '../sfx';
 import { STORAGE } from '../config';
 import { CRITTERS, SCARVES } from '../art/characters';
@@ -43,7 +44,9 @@ function ago(at: number, now: number) {
   return `${Math.round(h / 24)} d ago`;
 }
 
-type PanelKind = 'wishes' | 'store' | 'seeds' | 'family';
+type PanelKind = 'wishes' | 'store' | 'seeds' | 'family' | 'projects';
+const DIFF_ORDER: Difficulty[] = ['easy', 'normal', 'tricky'];
+const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', tricky: 'Tricky' };
 
 /** Screen-space overlay: hearts, seeds, watering can, storehouse, wishes and hints. */
 export class UIScene extends Phaser.Scene {
@@ -209,6 +212,12 @@ export class UIScene extends Phaser.Scene {
       g.setScale(sc).setPosition(wishX - 24 * sc, by - 26 * sc);
       return [g];
     }, () => this.open('wishes'), store.anyWishReady() ? '!' : undefined));
+
+    const projX = wishX - r * 2 - u(16);
+    c.add(this.roundButton(projX, by, r, 'Projects', (g) => {
+      drawProjectIcon(g, projX, by, r);
+      return [];
+    }, () => this.open('projects'), canGiveAny(s) ? '!' : undefined));
   }
 
   /** A round HUD button with a picture, a caption under it and an optional badge. */
@@ -258,6 +267,13 @@ export class UIScene extends Phaser.Scene {
     this.open('seeds');
   }
 
+  private focusProject: ProjectId | null = null;
+
+  openProjects(focus?: ProjectId) {
+    this.focusProject = focus ?? null;
+    this.open('projects');
+  }
+
   private close() {
     this.panel?.destroy();
     this.panel = undefined;
@@ -275,7 +291,7 @@ export class UIScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
     const pw = Math.min(W - u(24), u(560));
-    const ph = Math.min(H - u(24), u(kind === 'store' ? 420 : kind === 'family' ? 560 : 440));
+    const ph = Math.min(H - u(24), u(kind === 'store' ? 520 : kind === 'family' || kind === 'projects' ? 560 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
     const card = this.add.graphics();
@@ -294,6 +310,7 @@ export class UIScene extends Phaser.Scene {
     if (kind === 'store') this.fillStore(c, area);
     if (kind === 'seeds') this.fillSeeds(c, area);
     if (kind === 'family') this.fillFamily(c, area);
+    if (kind === 'projects') this.fillProjects(c, area);
   }
 
   private fillWishes(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
@@ -347,7 +364,7 @@ export class UIScene extends Phaser.Scene {
     const s = store.s;
     const cols = a.w / DPR < 380 ? 2 : 3;
     const cw = a.w / cols;
-    const ch = Math.min(u(86), (a.h - u(70)) / Math.ceil(ITEM_IDS.length / cols));
+    const ch = Math.min(u(80), (a.h - u(110)) / Math.ceil(ITEM_IDS.length / cols));
     ITEM_IDS.forEach((id, i) => {
       const x = a.x + (i % cols) * cw;
       const y = a.y + Math.floor(i / cols) * ch;
@@ -360,13 +377,22 @@ export class UIScene extends Phaser.Scene {
       c.add(text(this, x + u(62), y + ch / 2 + u(12), itemName(id, 2), 12, hex(0x6b5a45), 600).setOrigin(0, 0.5));
     });
     const fy = a.y + a.h - u(28);
-    c.add(text(this, a.x + u(6), fy, `${s.wishesDone} wishes filled · ${s.fishCaught} fish caught`, 14, hex(0x6b5a45), 600).setOrigin(0, 0.5));
+    c.add(text(this, a.x + a.w / 2, fy, `${s.wishesDone} wishes filled · ${s.fishCaught} fish caught`, 13, hex(0x6b5a45), 600));
+    const by2 = fy - u(46);
+    const bw = Math.min(170, (a.w / DPR - 12) / 2);
     c.add(
-      button(this, a.x + a.w - u(70), fy, settings.sound ? 'Sound on' : 'Sound off', () => {
+      button(this, a.x + a.w / 2 - u(bw / 2 + 6), by2, settings.sound ? 'Sound: on' : 'Sound: off', () => {
         settings.sound = !settings.sound;
         saveSettings(settings);
         this.open('store');
-      }, { w: 130, size: 14, fill: 0xeadfc8, color: hex(C.ink) }),
+      }, { w: bw, size: 14, fill: 0xeadfc8, color: hex(C.ink) }),
+    );
+    c.add(
+      button(this, a.x + a.w / 2 + u(bw / 2 + 6), by2, `Games: ${DIFF_NAME[settings.difficulty]}`, () => {
+        settings.difficulty = DIFF_ORDER[(DIFF_ORDER.indexOf(settings.difficulty) + 1) % DIFF_ORDER.length];
+        saveSettings(settings);
+        this.open('store');
+      }, { w: bw, size: 14, fill: 0xeadfc8, color: hex(C.ink) }),
     );
   }
 
@@ -480,6 +506,87 @@ export class UIScene extends Phaser.Scene {
     });
   }
 
+  private fillProjects(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
+    const s = store.s;
+    // The project someone tapped on the farm goes first
+    const list = [...PROJECTS].sort((x, y) => Number(y.id === this.focusProject) - Number(x.id === this.focusProject));
+    const gap = u(10);
+    const cardH = (a.h - gap * (list.length - 1)) / list.length;
+    list.forEach((def, i) => {
+      const y = a.y + i * (cardH + gap);
+      const st = s.projects[def.id];
+      const done = !!st?.done;
+      const bg = this.add.graphics();
+      bg.fillStyle(done ? 0xe9f5d8 : 0xf4ecd8, 1);
+      bg.fillRoundedRect(a.x, y, a.w, cardH, u(16));
+      c.add(bg);
+      c.add(text(this, a.x + u(14), y + u(20), def.name, 17, hex(C.ink), 700).setOrigin(0, 0.5));
+      // Hearts needed (kept, not spent)
+      const hg = this.add.graphics();
+      drawHeart(hg, a.x + a.w - u(70), y + u(20), u(18));
+      c.add(hg);
+      const heartsOk = s.hearts >= def.hearts;
+      c.add(text(this, a.x + a.w - u(58), y + u(20), `${Math.min(s.hearts, def.hearts)}/${def.hearts}`, 14, heartsOk ? '#2e7d32' : '#8a5a3a', 700).setOrigin(0, 0.5));
+      const story = text(this, a.x + u(14), y + u(44), done ? `Finished! ${def.reward}.` : def.story, 13, hex(0x6b5a45), 600).setOrigin(0, 0.5);
+      story.setWordWrapWidth(a.w - u(28), true).setAlign('left');
+      c.add(story);
+
+      // Progress bar
+      const need = Object.entries(def.need) as [ItemId, number][];
+      const total = need.reduce((t, [, n]) => t + n, 0);
+      const got = need.reduce((t, [id, n]) => t + Math.min(n, st?.got[id] ?? 0), 0);
+      const barY = y + u(70);
+      const bar = this.add.graphics();
+      bar.fillStyle(0xe2d6bd, 1);
+      bar.fillRoundedRect(a.x + u(14), barY, a.w - u(28), u(14), u(7));
+      bar.fillStyle(done ? 0x3f9a4a : C.gold, 1);
+      const pw = (a.w - u(28)) * (done ? 1 : got / total);
+      if (pw > 0) bar.fillRoundedRect(a.x + u(14), barY, Math.max(pw, u(14)), u(14), u(7));
+      c.add(bar);
+      if (done) return;
+
+      // One tile per item: tap it to give what the storehouse has
+      const tiles = need.length;
+      const tw = Math.min(u(84), (a.w - u(20)) / tiles);
+      const th = Math.min(u(92), cardH - u(124));
+      const ty = barY + u(24);
+      need.forEach(([id, n], k) => {
+        const tx = a.x + u(10) + k * tw;
+        const left = stillNeeds(s, def.id, id);
+        const can = left > 0 && s.store[id] > 0;
+        const tile = this.add.graphics();
+        tile.fillStyle(left === 0 ? 0xd6ecc4 : can ? 0xffffff : 0xebe2cd, 1);
+        tile.fillRoundedRect(tx + u(3), ty, tw - u(6), th, u(12));
+        if (can) {
+          tile.lineStyle(u(2.5), 0x3f9a4a, 1);
+          tile.strokeRoundedRect(tx + u(3), ty, tw - u(6), th, u(12));
+        }
+        c.add(tile);
+        c.add(itemIcon(this, id, tx + tw / 2, ty + th * 0.34, Math.min(u(38), th * 0.45)));
+        c.add(text(this, tx + tw / 2, ty + th * 0.7, `${n - left}/${n}`, 13, left === 0 ? '#2e7d32' : hex(C.ink), 700));
+        if (can) c.add(text(this, tx + tw / 2, ty + th * 0.88, 'Give', 11, '#2e7d32', 700));
+        else if (left > 0) c.add(text(this, tx + tw / 2, ty + th * 0.88, `have ${s.store[id]}`, 10, '#8a7a62', 600));
+        const hit = this.add.zone(tx + tw / 2, ty + th / 2, tw - u(6), th).setInteractive({ useHandCursor: can });
+        hit.on('pointerup', () => {
+          if (!can) {
+            sfx.nope();
+            this.say(left === 0 ? 'That part is done!' : `The storehouse has no ${itemName(id, 2)} yet`);
+            return;
+          }
+          const given = store.give(def.id, id);
+          sfx.wish();
+          this.open('projects');
+          if (store.s.projects[def.id]?.done) this.say(`${def.name}: finished! ${def.reward}.`);
+          else if (given) this.say(`Gave ${given} ${itemName(id, given)}`);
+        });
+        c.add(hit);
+      });
+      if (!heartsOk && Object.keys(def.need).every((id) => stillNeeds(s, def.id, id as ItemId) === 0) && !projectReady(s, def.id)) {
+        c.add(text(this, a.x + a.w / 2, y + cardH - u(14), 'Fill villager wishes to earn more hearts', 12, '#8a5a3a', 700));
+      }
+    });
+  }
+
   /** A short message across the top of the screen. */
   say(msg: string) {
     this.flash?.destroy();
@@ -493,6 +600,7 @@ export class UIScene extends Phaser.Scene {
 
 function titleFor(k: PanelKind) {
   if (k === 'family') return store.code ? `Family farm · ${store.code}` : 'Family';
+  if (k === 'projects') return 'Family projects';
   return k === 'wishes' ? 'Wish board' : k === 'store' ? 'Family storehouse' : 'Choose seeds';
 }
 
@@ -505,5 +613,25 @@ function hintFor(s: FarmState) {
   if (thirsty && s.water === 0) return 'Your can is empty: tap the well to fill it';
   if (thirsty) return 'Tap the crops with a drop to water them';
   if (plots.some((p) => !p.crop) && plots.filter((p) => p.crop).length < 6) return 'Tap empty soil to plant seeds';
-  return 'Crops are growing. Try fishing at the pond!';
+  if (canGiveAny(s)) return 'A family project can use what is in the storehouse';
+  const tips = ['Crops are growing. Try fishing at the pond!', 'Cook a meal in the kitchen', 'Ring the bell for Harvest Rush', 'The barn animals need rounding up'];
+  return tips[Math.floor(Date.now() / 20000) % tips.length];
+}
+
+/** Can anything in the storehouse go to an unfinished project? */
+function canGiveAny(s: FarmState) {
+  return PROJECTS.some((p) => !s.projects[p.id]?.done && Object.keys(p.need).some((id) => stillNeeds(s, p.id, id as ItemId) > 0 && s.store[id as ItemId] > 0));
+}
+
+/** A little hammer over a progress bar, for the Projects button. */
+function drawProjectIcon(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number) {
+  const s = r / 34;
+  g.fillStyle(0xe2d6bd, 1);
+  g.fillRoundedRect(x - 20 * s, y + 8 * s, 40 * s, 9 * s, 4.5 * s);
+  g.fillStyle(C.gold, 1);
+  g.fillRoundedRect(x - 20 * s, y + 8 * s, 26 * s, 9 * s, 4.5 * s);
+  g.fillStyle(C.trunk, 1);
+  g.fillRoundedRect(x - 3 * s, y - 16 * s, 6 * s, 22 * s, 2 * s);
+  g.fillStyle(0x8f9aa3, 1);
+  g.fillRoundedRect(x - 12 * s, y - 20 * s, 24 * s, 9 * s, 2 * s);
 }

@@ -1,8 +1,9 @@
 /** Everything that can sit in the family storehouse. */
 export type CropKind = 'carrot' | 'wheat' | 'berry' | 'pumpkin';
-export type ItemId = CropKind | 'fish' | 'goldfish';
+export type MealKind = 'bread' | 'stew' | 'soup' | 'pie';
+export type ItemId = CropKind | 'fish' | 'goldfish' | 'egg' | 'wool' | MealKind;
 
-export const ITEM_IDS: ItemId[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'fish', 'goldfish'];
+export const ITEM_IDS: ItemId[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'fish', 'goldfish', 'egg', 'wool', 'bread', 'stew', 'soup', 'pie'];
 
 export const ITEM_NAMES: Record<ItemId, { one: string; many: string }> = {
   carrot: { one: 'carrot', many: 'carrots' },
@@ -11,6 +12,12 @@ export const ITEM_NAMES: Record<ItemId, { one: string; many: string }> = {
   pumpkin: { one: 'pumpkin', many: 'pumpkins' },
   fish: { one: 'fish', many: 'fish' },
   goldfish: { one: 'golden fish', many: 'golden fish' },
+  egg: { one: 'egg', many: 'eggs' },
+  wool: { one: 'bag of wool', many: 'bags of wool' },
+  bread: { one: 'loaf of bread', many: 'loaves of bread' },
+  stew: { one: 'carrot stew', many: 'carrot stews' },
+  soup: { one: 'pumpkin soup', many: 'pumpkin soups' },
+  pie: { one: 'berry pie', many: 'berry pies' },
 };
 
 export const itemName = (id: ItemId, n: number) => (n === 1 ? ITEM_NAMES[id].one : ITEM_NAMES[id].many);
@@ -36,3 +43,21 @@ export const CROP_DEFS: Record<CropKind, CropDef> = {
 };
 
 export const SEED_ORDER: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin'];
+
+/** A kitchen step. Chop: tap the board. Stir: draw circles in the pot. Bake: stop the dial in the gold part. */
+export type CookStep = 'chop' | 'stir' | 'bake';
+
+export interface Recipe {
+  meal: MealKind;
+  name: string;
+  need: Partial<Record<ItemId, number>>;
+  steps: CookStep[];
+}
+
+/** What the farmhouse kitchen can cook. Ingredients come out of the family storehouse. */
+export const RECIPES: Recipe[] = [
+  { meal: 'bread', name: 'Bread', need: { wheat: 3 }, steps: ['stir', 'bake'] },
+  { meal: 'stew', name: 'Carrot stew', need: { carrot: 3, fish: 1 }, steps: ['chop', 'stir'] },
+  { meal: 'soup', name: 'Pumpkin soup', need: { pumpkin: 1, carrot: 2 }, steps: ['chop', 'stir', 'bake'] },
+  { meal: 'pie', name: 'Berry pie', need: { berry: 2, wheat: 2, egg: 1 }, steps: ['stir', 'chop', 'bake'] },
+];
