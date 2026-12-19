@@ -1162,7 +1162,7 @@ export class FarmScene extends Phaser.Scene {
       case 'barn':
         return this.goMini('Roundup');
       case 'bell':
-        return this.goMini('HarvestRush');
+        return this.goMini('CropSwap');
       case 'greenhouse':
         return this.ui.openProjects('greenhouse');
       case 'post':
@@ -1187,7 +1187,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
-  goMini(key: 'Fishing' | 'Kitchen' | 'Roundup' | 'HarvestRush', data?: { join?: boolean }) {
+  goMini(key: 'Fishing' | 'Kitchen' | 'Roundup' | 'CropSwap', data?: { join?: boolean }) {
     this.stick = null;
     this.stickG.clear();
     this.job = null;

@@ -662,7 +662,7 @@ class Store extends Phaser.Events.EventEmitter {
 }
 
 function gameName(g: LiveGame) {
-  return { harvest: 'Harvest Rush', fishing: 'a fishing contest', roundup: 'Animal Round-up', kitchen: 'Kitchen Rush' }[g];
+  return { swap: 'Crop Swap', fishing: 'a fishing contest', roundup: 'Animal Round-up', kitchen: 'Kitchen Rush' }[g];
 }
 
 export const store = new Store();
