@@ -268,20 +268,25 @@ export class FarmScene extends Phaser.Scene {
         net,
       );
       net?.start();
-      music.play('woods');
-      // The music rests while a mini game is open on top
-      const onPause = () => music.stop();
-      const onResume = () => this.mobs && !this.clearing && music.play(this.mobs.bossAwake ? 'boss' : 'woods');
-      this.events.on('pause', onPause);
-      this.events.on('resume', onResume);
       this.events.once('shutdown', () => {
         this.mobs?.destroy();
         net?.stop();
-        music.stop();
-        this.events.off('pause', onPause);
-        this.events.off('resume', onResume);
       });
     }
+    // Music for this map. It rests while a mini game is open on top (they have their own sounds).
+    music.play(this.onFarm ? 'farm' : 'woods');
+    const onPause = () => music.stop();
+    const onMusicResume = () => {
+      if (this.onFarm) music.play('farm');
+      else if (this.mobs && !this.clearing) music.play(this.mobs.bossAwake ? 'boss' : 'woods');
+    };
+    this.events.on('pause', onPause);
+    this.events.on('resume', onMusicResume);
+    this.events.once('shutdown', () => {
+      music.stop();
+      this.events.off('pause', onPause);
+      this.events.off('resume', onMusicResume);
+    });
 
     const look = loadLook();
     this.player = new CritterSprite(this, data?.x ?? SPAWN.x * T, data?.y ?? SPAWN.y * T, CRITTERS[look.critter], SCARVES[look.scarf], T * 1.15);
@@ -1424,6 +1429,21 @@ export class FarmScene extends Phaser.Scene {
     for (const v of this.plots) v.marker.y = v.ty * T + bob;
 
     for (const a of this.animals) this.updateAnimal(a, dt);
+    this.animalSounds(dt);
+  }
+
+  /** Now and then a chicken clucks or a sheep baas, when the farmer is near the pen. */
+  private animalT = 3;
+  private animalSounds(dt: number) {
+    if (!this.onFarm || !this.animals.length) return;
+    this.animalT -= dt;
+    if (this.animalT > 0) return;
+    this.animalT = 4 + Math.random() * 5;
+    const cx = (PEN.x + PEN.w / 2) * T;
+    const cy = (PEN.y + PEN.h / 2) * T;
+    if (Math.hypot(this.player.x - cx, this.player.y - cy) > T * 7) return;
+    if (Math.random() < 0.65) sfx.cluck();
+    else sfx.baa();
   }
 
   private updateAnimal(a: Animal, dt: number) {
