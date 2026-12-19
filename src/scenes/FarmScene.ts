@@ -488,7 +488,7 @@ export class FarmScene extends Phaser.Scene {
     const side = f.x !== 0 ? f.x : 1;
     o.held
       .setPosition(sp.x + side * T * 0.38, sp.y - T * 0.42)
-      .setScale(side < 0 ? -1 : 1, 1)
+      .setScale((side < 0 ? -1 : 1) * (tool === 'scythe' ? -1 : 1), 1)
       .setDepth(f.y < 0 ? sp.y - 1 : sp.y + 1)
       .setAlpha(sp.g.alpha);
   }
