@@ -34,7 +34,8 @@ export type PropKind =
   | 'post'
   | 'campfire'
   | 'stump'
-  | 'cave';
+  | 'cave'
+  | 'dummy';
 
 export interface Prop {
   kind: PropKind;

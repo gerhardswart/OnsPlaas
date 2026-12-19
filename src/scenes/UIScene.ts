@@ -8,7 +8,8 @@ import { PROJECTS, ProjectId } from '../game/projects';
 import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER } from '../game/items';
 import { VILLAGERS } from '../game/villagers';
 import { CritterSprite } from '../art/characters';
-import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop, drawScythe } from '../art/icons';
+import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop, drawScythe, drawSword, drawBow } from '../art/icons';
+import { WEAPONS } from '../game/weapons';
 import { drawProp } from '../art/world';
 import { PROPS } from '../world/map';
 import { settings, saveSettings, Difficulty } from '../settings';
@@ -166,16 +167,33 @@ export class UIScene extends Phaser.Scene {
     this.hud = c;
     const m = u(12);
 
-    // Hearts pill, top left
+    // Top left: the family's hearts on the farm, or this farmer's health bar in the woods
     const pillH = u(46);
-    const heartsText = text(this, 0, 0, String(s.hearts), 20, hex(C.ink), 700).setOrigin(0, 0.5);
-    const pillW = u(46) + heartsText.width + u(18);
-    const pill = this.add.graphics();
-    pill.fillStyle(C.cream, 0.95);
-    pill.fillRoundedRect(m, m, pillW, pillH, pillH / 2);
-    drawHeart(pill, m + u(24), m + pillH / 2, u(26));
-    heartsText.setPosition(m + u(42), m + pillH / 2);
-    c.add([pill, heartsText]);
+    let pillW: number;
+    if (store.map === 'farm') {
+      const heartsText = text(this, 0, 0, String(s.hearts), 20, hex(C.ink), 700).setOrigin(0, 0.5);
+      pillW = u(46) + heartsText.width + u(18);
+      const pill = this.add.graphics();
+      pill.fillStyle(C.cream, 0.95);
+      pill.fillRoundedRect(m, m, pillW, pillH, pillH / 2);
+      drawHeart(pill, m + u(24), m + pillH / 2, u(26));
+      heartsText.setPosition(m + u(42), m + pillH / 2);
+      c.add([pill, heartsText]);
+    } else {
+      const max = store.maxHealth;
+      // Smaller hearts on a narrow phone, so the Family and Farmer buttons still fit beside them
+      const small = W / DPR < 480;
+      const hs = u(small ? (max > 5 ? 12 : 15) : 22);
+      const gap = u(small ? 2 : 4);
+      pillW = u(14) + max * hs + (max - 1) * gap + u(14);
+      const pill = this.add.graphics();
+      pill.fillStyle(C.cream, 0.95);
+      pill.fillRoundedRect(m, m, pillW, pillH, pillH / 2);
+      for (let i = 0; i < max; i++) {
+        drawHeart(pill, m + u(14) + hs / 2 + i * (hs + gap), m + pillH / 2, hs, i < store.health ? C.berry : 0xd8cdb8);
+      }
+      c.add(pill);
+    }
 
     // Family pill: who is connected, and new notes on the noticeboard
     if (store.remote) {
@@ -214,7 +232,7 @@ export class UIScene extends Phaser.Scene {
     );
 
     // Hint, under the top row
-    const hint = store.map === 'woods' ? woodsHint() : hintFor(s);
+    const hint = store.map === 'woods' ? woodsHint(store.tool) : hintFor(s);
     const narrow = W / DPR < 640;
     const hintY = narrow ? m + pillH + u(20) : m + pillH / 2;
     const ht = text(this, W / 2, hintY, hint, 15, hex(C.ink), 600);
@@ -321,6 +339,24 @@ export class UIScene extends Phaser.Scene {
         this.say('Holding the scythe: walk over sparkling crops to harvest them');
       });
       c.add(scHit);
+    }
+
+    // In the woods: big Sword and Bow buttons instead of the farm tools
+    if (store.map !== 'farm') {
+      const x1 = m + r + u(4);
+      const x2 = x1 + r * 2 + u(16);
+      for (const [x, kind] of [[x1, 'sword'], [x2, 'bow']] as const) {
+        const on = store.tool === kind;
+        c.add(this.roundButton(x, by, r, on ? 'Holding' : WEAPONS[kind].name, (g) => {
+          if (kind === 'sword') drawSword(g, x, by, r * 1.3);
+          else drawBow(g, x, by, r * 1.3);
+          return [];
+        }, () => {
+          if (on) return;
+          store.setTool(kind);
+          this.say(kind === 'sword' ? 'Sword: strong, but you must be close' : 'Bow: weak and slow, but it reaches far');
+        }, undefined, on));
+      }
     }
 
     // Bottom right: wishes and storehouse (only on the farm: the woods keep the screen clear for fighting)
@@ -804,9 +840,10 @@ function titleFor(k: PanelKind) {
 }
 
 /** The hint line in Die Bos, the woods. */
-function woodsHint() {
-  const tips = ['Welcome to Die Bos! Monsters are coming soon', 'Explore Die Bos with your family', 'Follow the path right to go home to the farm'];
-  return tips[Math.floor(Date.now() / 15000) % tips.length];
+function woodsHint(tool: string | null) {
+  if (tool === 'sword') return 'Walk close to the practice dummy: you swing by yourself';
+  if (tool === 'bow') return 'Stand near the dummy: you shoot by yourself, but arrows are weak';
+  return 'Tap Sword or Bow to hold a weapon';
 }
 
 /** One friendly line telling the player what they could do next. */

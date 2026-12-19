@@ -21,8 +21,11 @@ shows an emoji over your farmer's head for everyone on the farm.
 
 **New: Die Bos, the woods.** Follow the farm path off the left edge to walk into the woods,
 and follow it off the right edge of the woods to go home. You see the family members who are on
-the same map, and the signpost by the way out shows who is on the other one. The woods are
-empty for now: monsters, a sword and bow, hearts and Christoffel the boss come in the next steps.
+the same map, and the signpost by the way out shows who is on the other one. In the woods the
+screen switches to combat mode: a health bar and big **Sword** and **Bow** buttons. Hold a weapon and
+your farmer attacks by themselves when something is in reach (the sword is strong and close, the bow is
+weak and slow but reaches far). Practise on the dummy in Die Kamp; the family sees your swings and
+arrows. Monsters and Christoffel the boss come next.
 
 Phase 3 added Harvest Rush, Kitchen Rush, Animal Round-up, family projects (the bridge and
 the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined

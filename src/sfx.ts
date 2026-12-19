@@ -71,5 +71,8 @@ export const sfx = {
   chop: () => tone(180, 0.05, 'square', 0.035),
   caw: () => { tone(300, 0.12, 'sawtooth', 0.03, 0, 220); tone(280, 0.12, 'sawtooth', 0.03, 0.14, 200); },
   shoo: () => tone(700, 0.12, 'triangle', 0.05, 0, 1100),
+  swish: () => tone(1200, 0.12, 'triangle', 0.035, 0, 300),
+  twang: () => { tone(220, 0.18, 'triangle', 0.05, 0, 330); tone(900, 0.06, 'sine', 0.02); },
+  thud: () => tone(140, 0.08, 'square', 0.035, 0, 90),
   cluck: () => { tone(760, 0.05, 'square', 0.03); tone(640, 0.06, 'square', 0.03, 0.07); },
 };

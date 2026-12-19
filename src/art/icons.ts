@@ -201,6 +201,56 @@ export function drawScythe(g: G, cx: number, cy: number, size: number) {
 }
 
 /** Wooden crate for the storehouse button. */
+/** A wooden practice sword, point up. */
+export function drawSword(g: G, cx: number, cy: number, size: number) {
+  const s = size / 48;
+  const X = (v: number) => cx + (v - 24) * s;
+  const Y = (v: number) => cy + (v - 24) * s;
+  // Blade with a light edge
+  g.fillStyle(0xd9b07a, 1);
+  g.fillTriangle(X(20), Y(10), X(28), Y(10), X(24), Y(2));
+  g.fillRect(X(20), Y(10), 8 * s, 22 * s);
+  g.fillStyle(0xf2d7a8, 1);
+  g.fillRect(X(21.5), Y(8), 2.5 * s, 23 * s);
+  // Crossguard, grip and pommel
+  g.fillStyle(C.woodDark, 1);
+  g.fillRoundedRect(X(13), Y(32), 22 * s, 5 * s, 2 * s);
+  g.fillStyle(C.trunk, 1);
+  g.fillRect(X(21.5), Y(37), 5 * s, 8 * s);
+  g.fillStyle(C.gold, 1);
+  g.fillCircle(X(24), Y(46), 3.2 * s);
+}
+
+/** A bow, bulging to the right, with its string on the left. */
+export function drawBow(g: G, cx: number, cy: number, size: number) {
+  const s = size / 48;
+  const X = (v: number) => cx + (v - 24) * s;
+  const Y = (v: number) => cy + (v - 24) * s;
+  g.lineStyle(1.6 * s, 0xf3ead8, 1);
+  g.lineBetween(X(18), Y(5), X(18), Y(43));
+  g.lineStyle(5 * s, C.woodDark, 1);
+  g.beginPath();
+  g.arc(X(12), Y(24), 21 * s, -1.1, 1.1, false);
+  g.strokePath();
+  g.lineStyle(3 * s, C.wood, 1);
+  g.beginPath();
+  g.arc(X(12), Y(24), 21 * s, -0.9, 0.9, false);
+  g.strokePath();
+  g.fillStyle(C.trunk, 1);
+  g.fillRoundedRect(X(30), Y(20), 5 * s, 8 * s, 2 * s);
+}
+
+/** An arrow pointing right, centred on (0, 0). */
+export function drawArrow(g: G, len: number) {
+  g.lineStyle(2.5, C.trunk, 1);
+  g.lineBetween(-len / 2, 0, len / 2 - 4, 0);
+  g.fillStyle(0xaab4bc, 1);
+  g.fillTriangle(len / 2, 0, len / 2 - 8, -4, len / 2 - 8, 4);
+  g.fillStyle(C.cream, 1);
+  g.fillTriangle(-len / 2, 0, -len / 2 + 6, -4, -len / 2 + 2, 0);
+  g.fillTriangle(-len / 2, 0, -len / 2 + 6, 4, -len / 2 + 2, 0);
+}
+
 export function drawCrate(g: G, cx: number, cy: number, size: number) {
   const s = size / 48;
   const x = cx - 18 * s;
