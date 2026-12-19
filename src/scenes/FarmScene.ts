@@ -10,6 +10,16 @@ import { store, ActResult } from '../game/store';
 import { secondsLeft } from '../game/state';
 import { sfx, unlockAudio } from '../sfx';
 import type { UIScene } from './UIScene';
+import type { Member } from '../net/remote';
+
+/** A family member seen walking on this farm. */
+interface Other {
+  sprite: CritterSprite;
+  tag: Phaser.GameObjects.Text;
+  tx: number;
+  ty: number;
+  look: string;
+}
 
 const T = TILE;
 const RADIUS = T * 0.28;
@@ -52,6 +62,7 @@ interface PlotView {
 export class FarmScene extends Phaser.Scene {
   private ground!: Ground[][];
   private player!: CritterSprite;
+  private others = new Map<string, Other>();
   private target: { x: number; y: number } | null = null;
   private job: Job | null = null;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
@@ -152,9 +163,16 @@ export class FarmScene extends Phaser.Scene {
     this.fitCamera();
     const onResize = () => this.fitCamera();
     this.scale.on('resize', onResize);
+    const onMembers = () => this.syncOthers();
+    store.on('members', onMembers);
+    this.syncOthers();
     this.events.once('shutdown', () => {
       this.scale.off('resize', onResize);
       store.off('change', onChange);
+      store.off('members', onMembers);
+      store.sendPos(null, true);
+      this.others.forEach((o) => this.dropOther(o));
+      this.others.clear();
     });
     this.events.on('resume', () => this.refreshPlots());
 
@@ -182,6 +200,87 @@ export class FarmScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 0)
       .setDepth(10000);
+  }
+
+  // ---------- Family members on the farm ----------
+
+  /** Add, update or remove the farmers of family members who are on the farm right now. */
+  private syncOthers() {
+    const here = new Set<string>();
+    for (const m of store.othersOnFarm()) {
+      here.add(m.uid);
+      const crit = CRITTERS[m.critter] ?? CRITTERS[0];
+      const scarf = SCARVES[m.scarf] ?? SCARVES[0];
+      const look = `${m.critter}|${m.scarf}|${m.name}`;
+      const o = this.others.get(m.uid);
+      const tx = m.pos!.x * T;
+      const ty = m.pos!.y * T;
+      if (!o) {
+        const sprite = new CritterSprite(this, tx, ty, crit, scarf, T * 1.15);
+        const tag = this.makeTag(m);
+        this.others.set(m.uid, { sprite, tag, tx, ty, look });
+        sprite.g.setAlpha(0);
+        this.tweens.add({ targets: [sprite.g, tag], alpha: 1, duration: 400 });
+      } else {
+        o.tx = tx;
+        o.ty = ty;
+        if (o.look !== look) {
+          o.look = look;
+          o.sprite.setLook(crit, scarf);
+          o.tag.setText(m.name);
+        }
+      }
+    }
+    for (const [uid, o] of this.others) {
+      if (here.has(uid)) continue;
+      this.others.delete(uid);
+      this.tweens.add({ targets: [o.sprite.g, o.tag], alpha: 0, duration: 400, onComplete: () => this.dropOther(o) });
+    }
+  }
+
+  private makeTag(m: Member) {
+    return this.add
+      .text(0, 0, m.name, {
+        fontFamily: FONT,
+        fontSize: '10px',
+        fontStyle: '700',
+        color: hex(C.ink),
+        backgroundColor: 'rgba(255,248,234,0.9)',
+        padding: { x: 4, y: 1 },
+        resolution: DPR * 2.5,
+      })
+      .setOrigin(0.5, 1)
+      .setAlpha(0);
+  }
+
+  private dropOther(o: Other) {
+    o.sprite.destroy();
+    o.tag.destroy();
+  }
+
+  /** Walk each family member smoothly toward the last spot their device shared. */
+  private updateOthers(dt: number) {
+    for (const o of this.others.values()) {
+      const sp = o.sprite;
+      const dx = o.tx - sp.x;
+      const dy = o.ty - sp.y;
+      const d = Math.hypot(dx, dy);
+      let mx = 0;
+      let my = 0;
+      if (d > T * 5) {
+        sp.x = o.tx; // far behind (for example after a pause): jump there
+        sp.y = o.ty;
+      } else if (d > 2) {
+        // A little faster than walking, so they catch up between updates.
+        const step = Math.min(d, WALK_SPEED * T * 1.25 * dt);
+        mx = dx / d;
+        my = dy / d;
+        sp.x += mx * step;
+        sp.y += my * step;
+      }
+      sp.move(mx, my, dt);
+      o.tag.setPosition(sp.x, sp.y - T * 1.05).setDepth(sp.y + 1);
+    }
   }
 
   // ---------- Field drawing ----------
@@ -493,6 +592,8 @@ export class FarmScene extends Phaser.Scene {
       }
     }
     this.player.move(dx, dy, dt);
+    store.sendPos({ x: this.player.x / T, y: this.player.y / T });
+    this.updateOthers(dt);
 
     // Gentle bob on the "needs water" and "ready" markers
     const bob = Math.sin(time / 300) * 2;

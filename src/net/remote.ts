@@ -35,6 +35,8 @@ export interface Member {
   scarf: number;
   online: boolean;
   lastSeen: number;
+  /** Where they stand on the farm, in tiles, while they are on it. */
+  pos?: { x: number; y: number } | null;
 }
 
 export interface Me {
@@ -132,7 +134,14 @@ export class Remote {
     if (!this.me) return;
     const r = this.path(`members/${this.uid}`);
     void update(r, { ...this.me, online: true, lastSeen: serverTimestamp() });
-    void onDisconnect(r).update({ online: false, lastSeen: serverTimestamp() });
+    void onDisconnect(r).update({ online: false, lastSeen: serverTimestamp(), pos: null });
+  }
+
+  /** Share where this player stands on the farm (in tiles), or null when they leave the farm. */
+  setPos(pos: { x: number; y: number } | null) {
+    if (!this.me || !this.connected) return false;
+    void set(this.path(`members/${this.uid}/pos`), pos).catch(() => {});
+    return true;
   }
 
   /**
