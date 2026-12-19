@@ -11,6 +11,8 @@ The approved plan is the doc "Family farm game plan" in that project.
   no fail states, teamwork over competition, no chat with strangers, no ads, no purchases.
 - Must run well in Chrome on Android phones and on desktop browsers, portrait and landscape.
 - Art is drawn in code with the palette in `src/art/palette.ts`. Keep that look consistent.
+- Draw art that stands still (or switches between a few looks) once with `src/art/bake.ts` and show it as an Image.
+  A Graphics object is rebuilt every frame, which made phones slow. Keep live Graphics for things that change every frame.
 - One shared farm per family in the Firebase Realtime Database (`farms/{CODE}`). Crop growth is worked out
   from timestamps. Change the shared farm only through `store.apply` with a pure op from `game/state.ts`,
   so it runs in a transaction. Test online code against the emulators with `?emulator=1`.

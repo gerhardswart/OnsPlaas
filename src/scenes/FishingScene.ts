@@ -316,7 +316,7 @@ export class FishingScene extends Phaser.Scene {
 
   private exit() {
     this.scene.stop();
-    this.scene.resume('Farm');
+    this.scene.wake('Farm');
     this.scene.wake('UI');
   }
 

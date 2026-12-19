@@ -3,6 +3,7 @@ import { C, hex } from '../art/palette';
 import { text, u } from '../ui';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawChicken, drawSheep } from '../art/world';
+import { Baked, freeze, resFor } from '../art/bake';
 import { loadLook } from '../save';
 import { settings, Difficulty } from '../settings';
 import { sfx, unlockAudio } from '../sfx';
@@ -19,7 +20,7 @@ const LEVELS: Record<Difficulty, { chickens: number; sheep: number; gate: number
 
 interface Beast {
   kind: 'chicken' | 'sheep';
-  g: Phaser.GameObjects.Graphics;
+  g: Baked;
   x: number;
   y: number;
   vx: number;
@@ -63,7 +64,7 @@ export class RoundupScene extends Phaser.Scene {
   private t0 = 0;
   private status!: Phaser.GameObjects.Text;
   private ui: Phaser.GameObjects.GameObject[] = [];
-  private bg: Phaser.GameObjects.Graphics | null = null;
+  private bg: Phaser.GameObjects.Image | null = null;
   private joining = false;
   private together: Together | null = null;
   private live: LiveState | null = null;
@@ -108,6 +109,7 @@ export class RoundupScene extends Phaser.Scene {
     const sky = this.add.graphics();
     sky.fillStyle(0xbfe3f0, 1);
     sky.fillRect(0, 0, W, H);
+    freeze(sky, { x: 0, y: 0, w: W, h: H });
     this.drawField();
 
     const look = loadLook();
@@ -170,7 +172,9 @@ export class RoundupScene extends Phaser.Scene {
       const kind = i < L.chickens ? 'chicken' : 'sheep';
       const bx = f.x + u(30) + Math.random() * (f.w - u(60));
       const by = p.y + p.h + u(60) + Math.random() * Math.max(u(20), f.y + f.h - (p.y + p.h) - u(140));
-      const g = this.add.graphics().setVisible(place);
+      const g = new Baked(this);
+      this.showBeast(g, kind, 0);
+      g.setVisible(place);
       this.beasts.push({ kind, g, x: bx, y: by, vx: 0, vy: 0, wait: Math.random(), penned: false, frameT: Math.random() * 3 });
     }
   }
@@ -179,7 +183,6 @@ export class RoundupScene extends Phaser.Scene {
   private drawField() {
     this.bg?.destroy();
     const g = this.add.graphics();
-    this.bg = g;
     const f = this.field;
     const W = this.scale.width;
     void W;
@@ -218,6 +221,8 @@ export class RoundupScene extends Phaser.Scene {
     g.fillRect(p.g1 - u(5), p.y + p.h - u(24), u(10), u(28));
     g.fillStyle(C.cream, 0.8);
     g.fillTriangle(gateX - u(14), p.y + p.h + u(26), gateX + u(14), p.y + p.h + u(26), gateX, p.y + p.h + u(10));
+    // Drawn once, kept as a picture: far cheaper to show every frame
+    this.bg = freeze(g, { x: 0, y: 0, w: this.scale.width, h: this.scale.height });
   }
 
   // ---------- Together ----------
@@ -592,11 +597,17 @@ export class RoundupScene extends Phaser.Scene {
       const moving = Math.abs(b.vx) + Math.abs(b.vy) > u(5);
       b.frameT += dt * (moving ? 8 : 0);
       const frame = Math.floor(b.frameT) % 2;
-      if (b.kind === 'chicken') drawChicken(b.g, frame);
-      else drawSheep(b.g, frame);
-      const s = u(b.kind === 'chicken' ? 1.9 : 1.7);
+      const s = this.showBeast(b.g, b.kind, frame);
       const flip = b.vx < -u(2) ? -1 : b.vx > u(2) ? 1 : Math.sign(b.g.scaleX) || 1;
-      b.g.setPosition(b.x, b.y).setScale(s * flip, s).setDepth(b.y);
+      b.g.setArtScale(s * flip, s);
+      b.g.setPosition(b.x, b.y).setDepth(b.y);
+  }
+
+  /** Show a chicken or sheep walk frame (baked once per frame), and return the scale it is shown at. */
+  private showBeast(g: Baked, kind: Beast['kind'], frame: number) {
+    const s = u(kind === 'chicken' ? 1.9 : 1.7);
+    g.show(`${kind}:${frame}`, { x: -48, y: -72, w: 96, h: 96 }, resFor(s), (gr) => (kind === 'chicken' ? drawChicken(gr, frame) : drawSheep(gr, frame)));
+    return s;
   }
 
   private finish(early: boolean) {

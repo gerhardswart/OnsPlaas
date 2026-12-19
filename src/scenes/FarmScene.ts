@@ -21,6 +21,7 @@ import { u } from '../ui';
 import type { UIScene } from './UIScene';
 import type { Member } from '../net/remote';
 import { CROP_DEFS, CropKind } from '../game/items';
+import { Baked, baked, resFor } from '../art/bake';
 
 /** A family member seen walking on this farm. */
 interface Other {
@@ -47,7 +48,7 @@ interface Target {
   /** Its middle, in world units. */
   x: number;
   y: number;
-  g: Phaser.GameObjects.Graphics;
+  g: Baked;
   homeX: number;
 }
 
@@ -82,7 +83,7 @@ type Job =
   | { kind: 'pond'; rect: Rect };
 
 interface Animal {
-  g: Phaser.GameObjects.Graphics;
+  g: Baked;
   kind: 'chicken' | 'sheep';
   x: number;
   y: number;
@@ -96,8 +97,8 @@ interface Animal {
 interface PlotView {
   tx: number;
   ty: number;
-  crop: Phaser.GameObjects.Graphics;
-  marker: Phaser.GameObjects.Graphics;
+  crop: Baked;
+  marker: Baked;
   sig: string;
 }
 
@@ -143,6 +144,8 @@ export class FarmScene extends Phaser.Scene {
   private regenT = 0;
   private fainted = false;
   private clearing = false;
+  /** Texture pixels per world unit for baked art, from the camera zoom. */
+  private res = 2;
   /**
    * Joystick walking: where the finger went down (the circle's middle) and where it is now, in screen pixels.
    * Until the finger moves a little it may still be a tap on something, like a plot or the well.
@@ -184,23 +187,33 @@ export class FarmScene extends Phaser.Scene {
     this.mobs = null;
     this.stick = null;
 
-    const ground = this.add.graphics().setDepth(-10);
-    if (this.onFarm) drawGround(ground, this.ground);
-    else drawWoodsGround(ground, this.ground);
+    // Everything that stands still is drawn once into a texture (see art/bake.ts): far cheaper on phones.
+    // The camera zoom is set first, so the art is baked as sharp as it is shown.
+    this.fitCamera();
+    const res = (this.res = resFor(this.cameras.main.zoom));
+    const groundKey = `ground:${this.mapId}:${this.open.bridge}:${this.open.greenhouse}`;
+    const ground = baked(this, groundKey, { x: 0, y: 0, w: MAP_W * T, h: MAP_H * T }, res, (g) => {
+      if (this.onFarm) drawGround(g, this.ground);
+      else drawWoodsGround(g, this.ground);
+    }).setDepth(-10);
+    // The ground is the one big texture: let it go with the map, so two maps never sit in memory together
+    this.events.once('shutdown', () => this.textures.remove(ground.art));
     this.highlight = this.add.graphics().setDepth(-4);
 
     // Field plots, redrawn from the farm state
     for (const f of !this.onFarm ? [] : this.open.bridge ? [FIELD, MEADOW_FIELD] : [FIELD]) {
       for (let y = f.y; y < f.y + f.h; y++) {
         for (let x = f.x; x < f.x + f.w; x++) {
-          const crop = this.add.graphics().setPosition(x * T, y * T).setDepth(y * T + T * 0.5);
-          const marker = this.add.graphics().setPosition(x * T, y * T).setDepth(9000);
+          const crop = new Baked(this, x * T, y * T).setDepth(y * T + T * 0.5);
+          const marker = new Baked(this, x * T, y * T).setDepth(9000);
           this.plots.push({ tx: x, ty: y, crop, marker, sig: '' });
         }
       }
     }
     this.refreshPlots();
     const onChange = () => {
+      // Asleep under a mini game: catch up when it wakes
+      if (this.sys.isSleeping()) return;
       // A family project opened a new part of the farm (maybe on someone else's phone): rebuild the map.
       const u = store.unlocks();
       if (this.onFarm && (u.bridge !== this.open.bridge || u.greenhouse !== this.open.greenhouse)) {
@@ -216,21 +229,21 @@ export class FarmScene extends Phaser.Scene {
     for (let y = 0; y < MAP_H; y++) {
       for (let x = 0; x < MAP_W; x++) {
         if (this.ground[y][x] !== 'T') continue;
-        const g = this.add.graphics().setPosition(x * T, y * T - T * 0.25).setDepth((y + 1) * T);
-        drawTree(g, hash(x * 3, y * 5));
+        this.tree(x * T, y * T - T * 0.25, hash(x * 3, y * 5)).setDepth((y + 1) * T);
       }
     }
     if (this.onFarm && !this.open.bridge) {
       // The overgrown meadow across the river
       for (let y = 1; y < MAP_H - 1; y += 2) {
-        const g = this.add.graphics().setPosition(28.3 * T, y * T).setDepth((y + 1) * T);
-        drawTree(g, hash(y, 9));
+        this.tree(28.3 * T, y * T, hash(y, 9)).setDepth((y + 1) * T);
       }
     }
 
     for (const p of this.props) {
-      const g = this.add.graphics().setPosition(p.x * T, p.y * T).setDepth((p.y + p.h) * T - 2);
-      drawProp(g, p, p.kind === 'greenhouse' && this.open.greenhouse);
+      const fixed = p.kind === 'greenhouse' && this.open.greenhouse;
+      const box = { x: -T, y: -T * 1.5, w: (p.w + 2) * T, h: (p.h + 2) * T };
+      const g = baked(this, `prop:${this.mapId}:${p.kind}:${p.x}:${p.y}:${p.w}:${p.h}:${fixed}`, box, res, (gr) => drawProp(gr, p, fixed), p.x * T, p.y * T);
+      g.setDepth((p.y + p.h) * T - 2);
       if (p.kind === 'dummy') this.targets.push({ x: (p.x + 0.5) * T, y: (p.y + 0.5) * T, g, homeX: g.x });
       const name = p.kind === 'greenhouse' && this.open.greenhouse ? 'Greenhouse' : p.label;
       this.label(name, (p.x + p.w / 2) * T, (p.y + p.h) * T + 10);
@@ -313,9 +326,9 @@ export class FarmScene extends Phaser.Scene {
       this.others.forEach((o) => this.dropOther(o));
       this.others.clear();
     });
-    const onResume = () => this.refreshPlots();
-    this.events.on('resume', onResume);
-    this.events.once('shutdown', () => this.events.off('resume', onResume));
+    const onResume = () => onChange();
+    this.events.on('wake', onResume);
+    this.events.once('shutdown', () => this.events.off('wake', onResume));
 
     this.scene.launch('UI');
     if (data?.arrived) {
@@ -340,11 +353,12 @@ export class FarmScene extends Phaser.Scene {
     if (this.open.bridge) this.label('Meadow field', (MEADOW_FIELD.x + MEADOW_FIELD.w / 2) * T, (MEADOW_FIELD.y + MEADOW_FIELD.h) * T + 6);
     else this.label('Broken bridge: tap it', 26.5 * T, 11.2 * T);
 
-    drawPenFence(this.add.graphics().setDepth(PEN.y * T + 2));
+    const pen = { x: (PEN.x - 1) * T, y: (PEN.y - 1) * T, w: (PEN.w + 2) * T, h: (PEN.h + 2) * T };
+    baked(this, 'penFence', pen, this.res, drawPenFence).setDepth(PEN.y * T + 2);
 
     for (let i = 0; i < 6; i++) {
       this.animals.push({
-        g: this.add.graphics(),
+        g: new Baked(this),
         kind: i < 4 ? 'chicken' : 'sheep',
         x: (PEN.x + 0.6 + Math.random() * (PEN.w - 1.2)) * T,
         y: (PEN.y + 0.8 + Math.random() * (PEN.h - 1.2)) * T,
@@ -396,6 +410,12 @@ export class FarmScene extends Phaser.Scene {
     if (row !== GATE_ROW) return;
     if (this.onFarm && this.player.x < EXIT_EDGE) this.goMap('woods');
     else if (!this.onFarm && this.player.x > MAP_W * T - EXIT_EDGE) this.goMap('farm');
+  }
+
+  /** A tree, baked once per size (the variant is rounded to 16 sizes, too small a step to see). */
+  private tree(x: number, y: number, variant: number) {
+    const v = Math.round(variant * 16) / 16;
+    return baked(this, `tree:${v}`, { x: -T * 0.5, y: -T * 0.5, w: T * 2, h: T * 2 }, this.res, (g) => drawTree(g, v), x, y);
   }
 
   private fitCamera() {
@@ -534,17 +554,22 @@ export class FarmScene extends Phaser.Scene {
       const sig = `${p.crop}|${p.stage}|${p.wateredAt != null}`;
       if (sig === v.sig) continue;
       v.sig = sig;
-      v.crop.clear();
-      v.marker.clear();
-      if (p.crop) drawCrop(v.crop, p.crop, p.stage, p.wateredAt != null);
-      if (p.crop && p.stage < 2 && p.wateredAt == null) drawDrop(v.marker, T * 0.78, T * 0.12, 14);
-      if (p.crop && p.stage === 2) {
-        v.marker.fillStyle(C.white, 0.95);
-        v.marker.fillCircle(T * 0.82, T * 0.12, 3);
-        v.marker.fillCircle(T * 0.7, T * 0.02, 2);
-        v.marker.fillStyle(C.gold, 1);
-        v.marker.fillCircle(T * 0.9, T * 0.02, 2.2);
-      }
+      const res = this.res;
+      const box = { x: -T * 0.5, y: -T, w: T * 2, h: T * 2 };
+      const { crop, stage } = p;
+      const wet = p.wateredAt != null;
+      if (crop) v.crop.show(`crop:${crop}:${stage}:${wet}`, box, res, (g) => drawCrop(g, crop, stage, wet));
+      else v.crop.hide();
+      if (crop && stage < 2 && !wet) v.marker.show('needsWater', box, res, (g) => drawDrop(g, T * 0.78, T * 0.12, 14));
+      else if (crop && stage === 2) {
+        v.marker.show('ready', box, res, (g) => {
+          g.fillStyle(C.white, 0.95);
+          g.fillCircle(T * 0.82, T * 0.12, 3);
+          g.fillCircle(T * 0.7, T * 0.02, 2);
+          g.fillStyle(C.gold, 1);
+          g.fillCircle(T * 0.9, T * 0.02, 2.2);
+        });
+      } else v.marker.hide();
     }
   }
 
@@ -1194,7 +1219,8 @@ export class FarmScene extends Phaser.Scene {
     this.target = null;
     this.marker.clear();
     this.highlight.clear();
-    this.scene.pause();
+    // Sleep, not pause: a paused scene is still drawn every frame under the mini game, which hid it anyway
+    this.scene.sleep();
     this.scene.sleep('UI');
     this.scene.launch(key, data);
   }
@@ -1416,10 +1442,10 @@ export class FarmScene extends Phaser.Scene {
     const frame = Math.floor(a.walkT) % 2;
     if (frame !== a.frame) {
       a.frame = frame;
-      if (a.kind === 'chicken') drawChicken(a.g, frame);
-      else drawSheep(a.g, frame);
+      const box = { x: -T, y: -T * 1.5, w: T * 2, h: T * 2 };
+      a.g.show(`${a.kind}:${frame}`, box, this.res, (g) => (a.kind === 'chicken' ? drawChicken(g, frame) : drawSheep(g, frame)));
     }
-    if (Math.abs(a.vx) > 1) a.g.setScale(a.vx < 0 ? -1 : 1, 1);
+    if (Math.abs(a.vx) > 1) a.g.setArtScale(a.vx < 0 ? -1 : 1, 1);
     a.g.setPosition(a.x, a.y).setDepth(a.y);
   }
 }
