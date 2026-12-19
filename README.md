@@ -9,14 +9,18 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
-**Phase 3: more games and family projects.** Three new mini games pay into the family
-storehouse: **Harvest Rush** (ring the bell: grab crops as they pop up, shoo the crows),
-**Kitchen Rush** (in the farmhouse: chop, stir and bake meals from the storehouse) and
-**Animal Round-up** (at the barn: guide chickens and sheep into the pen for eggs and wool).
-**Family projects** (Projects button) are shared goals with progress bars: fixing the bridge
-opens the river meadow with a second field, and repairing the greenhouse makes every crop
-grow faster. Each player picks Easy, Normal or Tricky for the games (in the game, or in the
-storehouse). Phase 2 still applies: one shared farm per family, joined with a 6-letter code.
+**Phase 4: playing together live.** When family members are online at the same time,
+every mini game has a **Play together** button. Everyone else on the farm sees an invite
+with a **Join** button, and the one who started presses Start:
+**Harvest Rush** together fills one family basket from the same field, the **fishing contest**
+runs for 2 minutes with a live scoreboard (everyone keeps their fish, plus a family bonus),
+**Animal Round-up** together has every farmer herding the same animals, and **Kitchen Rush**
+together passes the pot around: each player does one step of the recipe. On the farm you see
+what each family member is holding, and walking has soft footsteps.
+
+Phase 3 added Harvest Rush, Kitchen Rush, Animal Round-up, family projects (the bridge and
+the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined
+with a 6-letter code.
 
 Firebase setup for the shared farm: see [docs/firebase-setup.md](docs/firebase-setup.md).
 

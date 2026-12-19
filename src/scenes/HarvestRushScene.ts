@@ -6,7 +6,8 @@ import { CropKind, ItemId } from '../game/items';
 import { store } from '../game/store';
 import { settings, Difficulty } from '../settings';
 import { sfx, unlockAudio } from '../sfx';
-import { topBar, introCard, rewardCard, leave, restartOnResize, describe } from './mini';
+import { topBar, introCard, rewardCard, leave, restartOnResize, describe, Together, togetherResult } from './mini';
+import { LiveState, seeded } from '../net/live';
 
 const LEVELS: Record<Difficulty, { cols: number; rows: number; every: number; life: number; crowEvery: number; crowWait: number }> = {
   easy: { cols: 3, rows: 3, every: 0.95, life: 2.8, crowEvery: 6, crowWait: 2 },
@@ -24,12 +25,25 @@ interface Cell {
   life: number;
   crow: number; // seconds until the crow takes the crop, or 0 when there is no crow
   sig: string;
+  /** Together mode: the shared crop showing here. */
+  spawn?: string;
+}
+
+/** Together mode: every device works out the same crops from the same seed. */
+interface Spawn {
+  id: string;
+  t: number;
+  cell: number;
+  kind: CropKind;
+  life: number;
+  crowAt?: number;
 }
 
 /**
  * Harvest Rush: ripe crops pop out of the soil, tap them before they sink back.
  * Crows land on crops now and then: tap the crow to shoo it away.
  * Every 3 crops in the basket puts one in the family storehouse (at least one each).
+ * Together, the whole family taps the same field and fills one family basket.
  */
 export class HarvestRushScene extends Phaser.Scene {
   private phase: 'ready' | 'play' | 'result' = 'ready';
@@ -41,22 +55,37 @@ export class HarvestRushScene extends Phaser.Scene {
   private basket: Partial<Record<CropKind, number>> = {};
   private shooed = 0;
   private bar!: Phaser.GameObjects.Graphics;
+  private soil!: Phaser.GameObjects.Graphics;
   private count!: Phaser.GameObjects.Text;
   private ui: Phaser.GameObjects.GameObject[] = [];
+  private joining = false;
+  private together: Together | null = null;
+  private live: LiveState | null = null;
+  private schedule: Spawn[] = [];
+  private mine = new Set<string>();
+  private shooedHere = new Set<string>();
 
   constructor() {
     super('HarvestRush');
   }
 
+  init(data?: { join?: boolean }) {
+    this.joining = !!data?.join;
+  }
+
+  private diff: Difficulty = 'normal';
   private get L() {
-    return LEVELS[settings.difficulty];
+    return LEVELS[this.diff];
   }
 
   create() {
     this.phase = 'ready';
-    this.cells = [];
     this.basket = {};
     this.shooed = 0;
+    this.live = null;
+    this.mine = new Set();
+    this.shooedHere = new Set();
+    this.diff = settings.difficulty;
     const W = this.scale.width;
     const H = this.scale.height;
     const g = this.add.graphics();
@@ -66,9 +95,35 @@ export class HarvestRushScene extends Phaser.Scene {
     g.fillRect(0, u(126), W, H);
     g.fillStyle(C.grassB, 1);
     for (let i = 0; i < 40; i++) g.fillCircle((i * 97) % W, u(136) + ((i * 53) % Math.max(1, H - u(136))), u(10));
+    this.soil = this.add.graphics();
+    this.layout();
 
-    // The field: a grid of soil mounds
+    this.bar = this.add.graphics().setDepth(20);
+    this.count = text(this, W / 2, u(108), '', 18, hex(C.ink), 700).setDepth(20);
+    topBar(this, () => this.finish(true), () => this.phase !== 'play' && !this.together?.active);
+    restartOnResize(this, () => this.phase !== 'play' && !this.together?.active);
+
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onTap(p.x, p.y));
+    this.input.keyboard?.on('keydown-ESC', () => this.finish(true));
+
+    this.together = new Together(this, 'harvest', 'Harvest Rush', {
+      onStart: (l) => this.startTogether(l),
+      onLive: (l) => (this.live = l),
+      onGone: () => this.phase === 'ready' && this.showIntro(),
+    });
+    if (this.joining) void this.together.join();
+    else this.showIntro();
+  }
+
+  /** Lay out the soil mounds for the current difficulty. */
+  private layout() {
+    this.cells.forEach((c) => c.g.destroy());
+    this.cells = [];
+    const W = this.scale.width;
+    const H = this.scale.height;
     const L = this.L;
+    const g = this.soil;
+    g.clear();
     const top = u(140);
     const availW = W - u(32);
     const availH = H - top - u(30);
@@ -86,16 +141,22 @@ export class HarvestRushScene extends Phaser.Scene {
         this.cells.push({ x, y, g: this.add.graphics(), crop: null, life: 0, crow: 0, sig: '' });
       }
     }
+  }
 
-    this.bar = this.add.graphics().setDepth(20);
-    this.count = text(this, W / 2, u(108), '', 18, hex(C.ink), 700).setDepth(20);
-    topBar(this, () => this.finish(true), () => this.phase !== 'play');
-    restartOnResize(this, () => this.phase !== 'play');
-
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onTap(p.x, p.y));
-    this.input.keyboard?.on('keydown-ESC', () => this.finish(true));
-
-    this.ui = introCard(this, 'Harvest Rush', ['Tap the crops as they pop up.', 'Tap a crow to shoo it away.', `You have ${ROUND} seconds.`], () => this.start());
+  private showIntro() {
+    this.ui.forEach((o) => o.destroy());
+    this.ui = introCard(
+      this,
+      'Harvest Rush',
+      ['Tap the crops as they pop up.', 'Tap a crow to shoo it away.', `You have ${ROUND} seconds.`],
+      () => this.start(),
+      'Start',
+      () => {
+        this.ui.forEach((o) => o.destroy());
+        this.ui = [];
+        void this.together!.host();
+      },
+    );
   }
 
   private start() {
@@ -108,11 +169,91 @@ export class HarvestRushScene extends Phaser.Scene {
     this.crowT = this.L.crowEvery;
   }
 
+  // ---------- Together ----------
+
+  private startTogether(l: LiveState) {
+    unlockAudio();
+    this.live = l;
+    if (l.diff !== this.diff) {
+      this.diff = l.diff;
+      this.layout();
+    }
+    this.schedule = makeSchedule(l.seed, this.L, this.cells.length);
+    this.phase = 'play';
+  }
+
+  /** Seconds since the shared game started, by the server clock. */
+  private elapsed() {
+    return (store.now() - (this.live?.startAt ?? 0)) / 1000;
+  }
+
+  private updateTogether() {
+    const el = this.elapsed();
+    const l = this.live!;
+    const grabs = l.grabs ?? {};
+    const shoo = l.shoo ?? {};
+    const wait = this.L.crowWait;
+    for (const c of this.cells) {
+      c.crop = null;
+      c.crow = 0;
+      c.spawn = undefined;
+    }
+    for (const s of this.schedule) {
+      if (s.t > el) break;
+      if (el >= s.t + s.life || grabs[s.id] || this.mine.has(s.id)) continue;
+      const shooed = !!shoo[s.id] || this.shooedHere.has(s.id);
+      if (s.crowAt != null && !shooed && el >= s.crowAt + wait) continue; // the crow took it
+      const c = this.cells[s.cell];
+      c.crop = s.kind;
+      c.spawn = s.id;
+      c.crow = s.crowAt != null && !shooed && el >= s.crowAt ? s.crowAt + wait - el : 0;
+    }
+    const uid = store.remote?.uid ?? '';
+    const all = Object.values(grabs);
+    const me = all.filter((g) => g === uid).length;
+    this.count.setText(`Family basket: ${all.length} · You: ${me}`);
+    this.drawBar(Math.max(0, 1 - el / ROUND));
+    if (el >= ROUND) void this.finishTogether();
+  }
+
+  private async finishTogether() {
+    if (this.phase === 'result') return;
+    this.phase = 'result';
+    for (const c of this.cells) c.crop = null;
+    this.bar.clear();
+    this.count.setText('');
+    // Give late grabs a moment to arrive
+    await new Promise((r) => setTimeout(r, 900));
+    const l = store.live ?? this.live!;
+    const grabs = l.grabs ?? {};
+    const byKind: Partial<Record<CropKind, number>> = {};
+    const scores: Record<string, number> = {};
+    const kindOf = new Map(this.schedule.map((s) => [s.id, s.kind]));
+    for (const [id, uid] of Object.entries(grabs)) {
+      const k = kindOf.get(id);
+      if (k) byKind[k] = (byKind[k] ?? 0) + 1;
+      scores[uid] = (scores[uid] ?? 0) + 1;
+    }
+    const reward: Partial<Record<ItemId, number>> = {};
+    for (const [k, n] of Object.entries(byKind) as [CropKind, number][]) if (n > 0) reward[k] = Math.ceil(n / 3);
+    const first = await store.liveClaimReward();
+    const total = Object.values(scores).reduce((t, n) => t + n, 0);
+    if (first) {
+      store.event(`and the family grabbed ${total} crops in Harvest Rush together (+${describe(reward)})`);
+      store.liveEnd(scores);
+    }
+    if (!this.scene.isActive()) return;
+    this.ui = togetherResult(this, l, 'Harvest Rush together!', scores, 'crops', reward, first);
+  }
+
+  // ---------- Tapping ----------
+
   private onTap(px: number, py: number) {
     if (this.phase !== 'play') return;
     const r = this.cell * 0.5;
     const c = this.cells.find((k) => Math.abs(px - k.x) < r && Math.abs(py - k.y) < r);
     if (!c || !c.crop) return;
+    if (this.live) return this.tapTogether(c);
     if (c.crow > 0) {
       c.crow = 0;
       c.life = Math.max(c.life, 1);
@@ -127,6 +268,25 @@ export class HarvestRushScene extends Phaser.Scene {
     c.crop = null;
   }
 
+  private tapTogether(c: Cell) {
+    const id = c.spawn;
+    if (!id) return;
+    const uid = store.remote?.uid ?? '';
+    if (c.crow > 0) {
+      this.shooedHere.add(id);
+      void store.liveSet(`shoo/${id}`, uid);
+      sfx.shoo();
+      this.puff(c.x, c.y - this.cell * 0.2, 'Shoo!');
+      return;
+    }
+    this.mine.add(id);
+    sfx.harvest();
+    this.puff(c.x, c.y - this.cell * 0.2, '+1');
+    void store.liveTx<string>(`grabs/${id}`, (cur) => (cur ? undefined : uid)).then((ok) => {
+      if (!ok) this.mine.delete(id); // someone else was quicker: it still counts for the family
+    });
+  }
+
   private puff(x: number, y: number, msg: string) {
     const t = text(this, x, y, msg, 18, hex(C.cream), 700).setDepth(30);
     t.setStroke(hex(0x3a2a1a), u(4));
@@ -139,7 +299,8 @@ export class HarvestRushScene extends Phaser.Scene {
 
   update(time: number, dtMs: number) {
     const dt = Math.min(dtMs / 1000, 0.05);
-    if (this.phase === 'play') {
+    if (this.phase === 'play' && this.live) this.updateTogether();
+    else if (this.phase === 'play') {
       const left = ROUND - (time - this.time0) / 1000;
       if (left <= 0) return this.finish(false);
       const L = this.L;
@@ -149,7 +310,7 @@ export class HarvestRushScene extends Phaser.Scene {
         const free = this.cells.filter((c) => !c.crop);
         if (free.length) {
           const c = free[Math.floor(Math.random() * free.length)];
-          c.crop = pickKind();
+          c.crop = pickKind(Math.random);
           c.life = L.life * (0.85 + Math.random() * 0.3);
           c.crow = 0;
           sfx.pop();
@@ -202,8 +363,9 @@ export class HarvestRushScene extends Phaser.Scene {
   private drawCell(c: Cell, time: number) {
     const crowOn = c.crow > 0;
     const flap = crowOn ? Math.floor(time / 150) % 2 : 0;
-    const sig = `${c.crop}|${crowOn}|${flap}`;
+    const sig = `${c.crop}|${crowOn}|${flap}|${c.spawn ?? ''}`;
     if (sig === c.sig) return;
+    if (c.crop && !c.sig.startsWith(String(c.crop)) && this.live) sfx.pop();
     c.sig = sig;
     const g = c.g;
     g.clear();
@@ -220,8 +382,8 @@ export class HarvestRushScene extends Phaser.Scene {
   }
 
   private finish(early: boolean) {
-    if (this.phase === 'result') return leave(this);
-    if (this.phase === 'ready') return leave(this);
+    if (this.phase === 'result' || this.phase === 'ready') return leave(this);
+    if (this.live) return leave(this); // leaving a game together: the family keeps playing
     this.phase = 'result';
     for (const c of this.cells) c.crop = null;
     this.bar.clear();
@@ -229,17 +391,44 @@ export class HarvestRushScene extends Phaser.Scene {
     for (const [k, n] of Object.entries(this.basket) as [CropKind, number][]) if (n > 0) reward[k] = Math.ceil(n / 3);
     const n = this.total();
     if (n > 0) store.event(`grabbed ${n} crops in Harvest Rush (+${describe(reward)})`);
-    const line = `You grabbed ${n} crops${this.shooed ? ` and shooed ${this.shooed} ${this.shooed === 1 ? "crow" : "crows"}` : ''}.`;
+    const line = `You grabbed ${n} crops${this.shooed ? ` and shooed ${this.shooed} ${this.shooed === 1 ? 'crow' : 'crows'}` : ''}.`;
     this.ui = rewardCard(this, early ? 'Basket emptied' : "Time's up!", reward, { line, again: () => this.scene.restart() });
   }
 }
 
-function pickKind(): CropKind {
-  let r = Math.random() * 100;
+function pickKind(rand: () => number): CropKind {
+  let r = rand() * 100;
   for (const [k, w] of KINDS) {
     if ((r -= w) < 0) return k;
   }
   return 'carrot';
+}
+
+/** The whole round's crops and crows, the same on every device for the same seed. */
+function makeSchedule(seed: number, L: (typeof LEVELS)[Difficulty], cells: number): Spawn[] {
+  const rand = seeded(seed);
+  const out: Spawn[] = [];
+  const busyUntil = new Array(cells).fill(0);
+  let t = 0.3;
+  let n = 0;
+  while (t < ROUND - 0.5) {
+    const free = busyUntil.map((b, i) => (b <= t ? i : -1)).filter((i) => i >= 0);
+    if (free.length) {
+      const cell = free[Math.floor(rand() * free.length)];
+      const life = L.life * (0.85 + rand() * 0.3);
+      out.push({ id: `s${n++}`, t, cell, kind: pickKind(rand), life });
+      busyUntil[cell] = t + life;
+    }
+    t += L.every * (0.7 + rand() * 0.6);
+  }
+  // Crows land on crops that will still be there long enough to be shooed
+  let tc = L.crowEvery;
+  while (tc < ROUND - 1) {
+    const ok = out.filter((s) => s.crowAt == null && s.t <= tc && s.t + s.life >= tc + L.crowWait + 0.3);
+    if (ok.length) ok[Math.floor(rand() * ok.length)].crowAt = tc;
+    tc += L.crowEvery * (0.7 + rand() * 0.6);
+  }
+  return out;
 }
 
 /** A round little crow, drawn in a 48 box around (x, y). */

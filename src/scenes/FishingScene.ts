@@ -7,6 +7,11 @@ import { loadLook } from '../save';
 import { store } from '../game/store';
 import { settings, saveSettings, Difficulty } from '../settings';
 import { sfx, unlockAudio } from '../sfx';
+import { canPlayTogether, Together, togetherResult } from './mini';
+import { LiveState, playerOrder } from '../net/live';
+
+/** A fishing contest together lasts two minutes. */
+const CONTEST = 120;
 
 type Phase = 'ready' | 'waiting' | 'bite' | 'reel' | 'result';
 
@@ -41,18 +46,30 @@ export class FishingScene extends Phaser.Scene {
   private rod = { x: 0, y: 0 };
   private bob = { x: 0, y: 0 };
   private keyDown = false;
+  private joining = false;
+  private together: Together | null = null;
+  /** The fishing contest the family is playing together, if any. */
+  private contest: LiveState | null = null;
+  private board!: Phaser.GameObjects.Text;
+  private ended = false;
 
   constructor() {
     super('Fishing');
   }
 
+  init(data?: { join?: boolean }) {
+    this.joining = !!data?.join;
+  }
+
   private get level() {
-    return LEVELS[settings.difficulty];
+    return LEVELS[this.contest?.diff ?? settings.difficulty];
   }
 
   create() {
     this.phase = 'ready';
     this.ui = [];
+    this.contest = null;
+    this.ended = false;
     this.draw();
     this.input.on('pointerdown', () => {
       unlockAudio();
@@ -72,7 +89,9 @@ export class FishingScene extends Phaser.Scene {
       this.holding = false;
     });
     kb.on('keydown-ESC', () => this.exit());
-    const onResize = () => this.scene.restart();
+    const onResize = () => {
+      if (!this.together?.active) this.scene.restart();
+    };
     this.scale.on('resize', onResize);
     this.events.once('shutdown', () => this.scale.off('resize', onResize));
   }
@@ -135,11 +154,80 @@ export class FishingScene extends Phaser.Scene {
     const diff = button(this, W - u(12) - u(75), u(12) + u(25), this.level.label, () => {
       settings.difficulty = ORDER[(ORDER.indexOf(settings.difficulty) + 1) % ORDER.length];
       saveSettings(settings);
-      if (this.phase === 'ready' || this.phase === 'result') this.scene.restart();
+      if ((this.phase === 'ready' || this.phase === 'result') && !this.together?.active) this.scene.restart();
     }, { w: 150, size: 16, fill: C.cream, color: hex(C.ink) }).setDepth(10);
     void diff;
 
-    this.toReady();
+    this.board = text(this, W / 2, u(96), '', 16, hex(C.ink), 700).setDepth(9);
+    this.board.setBackgroundColor('#fff3c4').setPadding(u(10), u(5), u(10), u(5));
+    this.board.setWordWrapWidth(W - u(32), true).setVisible(false);
+
+    this.together = new Together(this, 'fishing', 'Fishing contest', {
+      onStart: (l) => this.startContest(l),
+      onLive: (l) => (this.contest = this.contest ? l : null),
+      onGone: () => {
+        if (this.phase === 'ready') this.toReady();
+      },
+    });
+    if (this.joining) {
+      this.status.setText('');
+      void this.together.join();
+    } else this.toReady();
+  }
+
+  // ---------- Fishing contest together ----------
+
+  private startContest(l: LiveState) {
+    unlockAudio();
+    this.contest = l;
+    this.board.setVisible(true);
+    this.cast();
+  }
+
+  /** Seconds left in the contest, by the server clock. */
+  private contestLeft() {
+    return CONTEST - (store.now() - (this.contest?.startAt ?? 0)) / 1000;
+  }
+
+  private drawBoard() {
+    const l = this.contest!;
+    const left = Math.max(0, Math.ceil(this.contestLeft()));
+    const scores = l.scores ?? {};
+    const names = playerOrder(l)
+      .filter((id) => l.players[id])
+      .map((id) => `${l.players[id].name} ${scores[id] ?? 0}`)
+      .join(' · ');
+    const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    const msg = `${clock}  ·  ${names}`;
+    if (this.board.text !== msg) this.board.setText(msg);
+  }
+
+  private async endContest() {
+    if (this.ended) return;
+    this.ended = true;
+    this.phase = 'result';
+    this.clearUi();
+    this.meter.clear();
+    this.line.clear();
+    this.bobber.clear();
+    this.bang.setVisible(false);
+    this.board.setVisible(false);
+    this.status.setText("Time's up! Counting the fish…");
+    // Give the last catches a moment to arrive
+    await new Promise((r) => setTimeout(r, 900));
+    const l = store.live ?? this.contest!;
+    const scores = { ...(l.scores ?? {}) };
+    const total = Object.values(scores).reduce((t, n) => t + n, 0);
+    // Everyone keeps their own fish; the family gets a bonus for the total
+    const reward = { fish: total > 0 ? Math.max(1, Math.floor(total / 3)) : 0 };
+    const first = await store.liveClaimReward();
+    if (first) {
+      store.event(`and the family caught ${total} ${total === 1 ? 'fish' : 'fish'} in a fishing contest together (+${reward.fish} bonus fish)`);
+      store.liveEnd(scores);
+    }
+    if (!this.scene.isActive()) return;
+    this.status.setText('');
+    this.ui = togetherResult(this, l, 'Fishing contest!', scores, 'fish', reward, first);
   }
 
   private clearUi() {
@@ -159,6 +247,16 @@ export class FishingScene extends Phaser.Scene {
     const H = this.scale.height;
     const b = button(this, W / 2 + u(40), H * 0.62, 'Cast', () => this.cast(), { w: 200, size: 24, fill: C.roof });
     this.ui.push(b);
+    if (canPlayTogether()) {
+      this.ui.push(
+        button(this, W / 2 + u(40), H * 0.62 + u(70), 'Fishing contest', () => {
+          unlockAudio();
+          this.clearUi();
+          this.status.setText('');
+          void this.together!.host();
+        }, { w: 220, size: 19, fill: 0x3f9a4a }),
+      );
+    }
   }
 
   private cast() {
@@ -200,8 +298,10 @@ export class FishingScene extends Phaser.Scene {
       this.ui.push(button(this, W / 2 + u(40), H * 0.62, 'Cast again', () => this.cast(), { w: 220, size: 22, fill: C.roof }));
       return;
     }
-    const golden = Math.random() < (settings.difficulty === 'tricky' ? 0.15 : 0.1);
+    const golden = Math.random() < (this.level === LEVELS.tricky ? 0.15 : 0.1);
     store.addItem(golden ? 'goldfish' : 'fish', 1);
+    const uid = store.remote?.uid;
+    if (this.contest && uid) void store.liveTx<number>(`scores/${uid}`, (n) => (n ?? 0) + 1);
     sfx.catch();
     this.status.setText(golden ? 'A golden fish! How rare!' : 'You caught a fish!');
     const card = this.add.graphics().setDepth(7);
@@ -222,6 +322,10 @@ export class FishingScene extends Phaser.Scene {
 
   update(time: number, dtMs: number) {
     const dt = Math.min(dtMs / 1000, 0.05);
+    if (this.contest && !this.ended) {
+      if (this.contestLeft() <= 0) void this.endContest();
+      else this.drawBoard();
+    }
     const H = this.scale.height;
     const W = this.scale.width;
     const t = time / 1000;

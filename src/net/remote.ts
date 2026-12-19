@@ -36,7 +36,7 @@ export interface Member {
   online: boolean;
   lastSeen: number;
   /** Where they stand on the farm, in tiles, while they are on it. */
-  pos?: { x: number; y: number } | null;
+  pos?: { x: number; y: number; t?: string } | null;
 }
 
 export interface Me {
@@ -82,7 +82,8 @@ export class Remote {
     if (!r.committed) throw new Error('code-taken');
   }
 
-  private path(p: string) {
+  /** A place inside this family's farm in the database. */
+  path(p: string) {
     return ref(this.db, `farms/${this.code}/${p}`);
   }
 
@@ -92,6 +93,7 @@ export class Remote {
     feed: (items: FeedItem[]) => void;
     members: (m: Member[]) => void;
     connection: (online: boolean) => void;
+    live: (raw: unknown) => void;
   }) {
     this.subs.push(
       onValue(ref(this.db, '.info/serverTimeOffset'), (s) => {
@@ -103,6 +105,7 @@ export class Remote {
         if (this.connected) this.markPresent();
       }),
       onValue(this.path('farm'), (s) => handlers.farm(s.val())),
+      onValue(this.path('live'), (s) => handlers.live(s.val())),
       onValue(query(this.path('feed'), limitToLast(30)), (s) => {
         const items: FeedItem[] = [];
         s.forEach((c) => {
@@ -138,7 +141,7 @@ export class Remote {
   }
 
   /** Share where this player stands on the farm (in tiles), or null when they leave the farm. */
-  setPos(pos: { x: number; y: number } | null) {
+  setPos(pos: { x: number; y: number; t?: string } | null) {
     if (!this.me || !this.connected) return false;
     void set(this.path(`members/${this.uid}/pos`), pos).catch(() => {});
     return true;
