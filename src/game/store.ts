@@ -179,8 +179,8 @@ class Store extends Phaser.Events.EventEmitter {
     this.remote?.setMe(me);
   }
 
-  private lastPos: { x: number; y: number; t?: string; m?: MapId; a?: string } | null = null;
-  private wantPos: { x: number; y: number; t?: string; m?: MapId; a?: string } | null = null;
+  private lastPos: { x: number; y: number; t?: string; m?: MapId; a?: string; h?: number } | null = null;
+  private wantPos: { x: number; y: number; t?: string; m?: MapId; a?: string; h?: number } | null = null;
   private posTimer: ReturnType<typeof setTimeout> | undefined;
   private lastPosAt = 0;
 
@@ -193,13 +193,15 @@ class Store extends Phaser.Events.EventEmitter {
     const t = Date.now();
     // What the farmer holds goes along, so the family sees it in their hand too
     const held = this.tool === 'seeds' ? `seeds:${this.s.seed}` : this.tool ?? undefined;
-    const r: { x: number; y: number; t?: string; m?: MapId; a?: string } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
+    const r: { x: number; y: number; t?: string; m?: MapId; a?: string; h?: number } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
     if (r && held) r.t = held;
     // The latest attack goes along too, so the family sees the swing or the arrow
     if (r && this.atk && this.map !== 'farm') r.a = this.atk;
+    // Health too, so the family can see who needs help
+    if (r && this.map !== 'farm') r.h = this.health;
     // Which map they are on; left out on the farm, so older copies of the game still understand it
     if (r && this.map !== 'farm') r.m = this.map;
-    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y && r.t === this.lastPos.t && r.m === this.lastPos.m && r.a === this.lastPos.a : r === this.lastPos;
+    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y && r.t === this.lastPos.t && r.m === this.lastPos.m && r.a === this.lastPos.a && r.h === this.lastPos.h : r === this.lastPos;
     this.wantPos = r;
     if (same) return;
     if (!force && r && t - this.lastPosAt < 330) {
@@ -264,6 +266,14 @@ class Store extends Phaser.Events.EventEmitter {
 
   /** This farmer's health in the woods (not saved: you always walk in with full hearts). */
   health = maxHearts(settings.difficulty);
+
+  setHealth(n: number) {
+    const h = Math.max(0, Math.min(this.maxHealth, Math.round(n)));
+    if (h === this.health) return;
+    this.health = h;
+    // Only the screen changes: health is not part of the shared farm
+    this.emit('change', this.s);
+  }
   get maxHealth() {
     return maxHearts(settings.difficulty);
   }

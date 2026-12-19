@@ -5,6 +5,9 @@ import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawGround, drawWoodsGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
 import { drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
 import { WEAPONS, WeaponKind, isWeapon, ARROW_SPEED } from '../game/weapons';
+import { WoodsMonsters, Mob } from './woodsMonsters';
+import { rollLoot, BOSS_LOOT } from '../game/monsters';
+import { itemName, ItemId } from '../game/items';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
 import { buildWoods, WOODS_PROPS, WOODS_AREAS } from '../world/woods';
 import { loadLook } from '../save';
@@ -126,6 +129,15 @@ export class FarmScene extends Phaser.Scene {
   /** Things to hit in the woods, and the time until this farmer's next attack. */
   private targets: Target[] = [];
   private atkCd = 0;
+  /** The monsters (in the woods only), arrows in flight towards them, and this farmer's health timers. */
+  private mobs: WoodsMonsters | null = null;
+  private arrows: { g: Phaser.GameObjects.Graphics; mob: Mob; dmg: number }[] = [];
+  /** Seconds this farmer can't be bumped again (they blink), and since the last bump. */
+  private invuln = 0;
+  private sinceHit = 99;
+  private regenT = 0;
+  private fainted = false;
+  private clearing = false;
   /**
    * Joystick walking: where the finger went down (the circle's middle) and where it is now, in screen pixels.
    * Until the finger moves a little it may still be a tap on something, like a plot or the well.
@@ -159,6 +171,12 @@ export class FarmScene extends Phaser.Scene {
     this.walkKey = '';
     this.targets = [];
     this.atkCd = 0;
+    this.arrows = [];
+    this.invuln = 0;
+    this.sinceHit = 99;
+    this.fainted = false;
+    this.clearing = false;
+    this.mobs = null;
     this.stick = null;
 
     const ground = this.add.graphics().setDepth(-10);
@@ -216,7 +234,16 @@ export class FarmScene extends Phaser.Scene {
     const post = this.props.find((p) => p.kind === 'post')!;
     this.awayTag = this.makeAwayTag((post.x + 0.5) * T, post.y * T - T * 0.35);
     if (this.onFarm) this.buildFarmBits();
-    else for (const a of WOODS_AREAS) this.label(a.name, a.x * T, a.y * T);
+    else {
+      for (const a of WOODS_AREAS) this.label(a.name, a.x * T, a.y * T);
+      this.mobs = new WoodsMonsters(this, this.ground, {
+        bump: (m) => this.bumped(m),
+        beaten: (m) => this.beaten(m),
+        bossWakes: () => this.bossWakes(),
+        cleared: () => this.woodsCleared(),
+      });
+      this.events.once('shutdown', () => this.mobs?.destroy());
+    }
 
     const look = loadLook();
     this.player = new CritterSprite(this, data?.x ?? SPAWN.x * T, data?.y ?? SPAWN.y * T, CRITTERS[look.critter], SCARVES[look.scarf], T * 1.15);
@@ -332,8 +359,8 @@ export class FarmScene extends Phaser.Scene {
   }
 
   /** Fade out and walk onto the other map, arriving on its path by the way back. */
-  private goMap(map: MapId) {
-    if (this.switching || this.ui.panelOpen) return;
+  private goMap(map: MapId, force = false) {
+    if (this.switching || (this.ui.panelOpen && !force)) return;
     this.switching = true;
     this.target = null;
     this.job = null;
@@ -405,6 +432,8 @@ export class FarmScene extends Phaser.Scene {
         o.tx = tx;
         o.ty = ty;
         o.heldCode = m.pos!.t ?? '';
+        const tagText = this.tagText(m);
+        if (o.tag.text !== tagText) o.tag.setText(tagText);
         const a = m.pos!.a ?? '';
         if (a && a !== o.atk) this.playOtherAttack(o, a);
         o.atk = a;
@@ -419,7 +448,7 @@ export class FarmScene extends Phaser.Scene {
         if (o.look !== look) {
           o.look = look;
           o.sprite.setLook(crit, scarf);
-          o.tag.setText(m.name);
+          o.tag.setText(this.tagText(m));
         }
       }
     }
@@ -790,24 +819,193 @@ export class FarmScene extends Phaser.Scene {
     if (this.onFarm || !isWeapon(tool) || this.atkCd > 0 || this.switching) return;
     const w = WEAPONS[tool];
     const c = this.chest(this.player);
-    let best: Target | null = null;
-    let bestD = w.range * T;
-    for (const t of this.targets) {
-      const d = Math.hypot(t.x - c.x, t.y - c.y);
-      if (d <= bestD) {
-        best = t;
-        bestD = d;
+    if (this.fainted) return;
+    // Monsters first; the practice dummy when none is in reach
+    const mob = this.mobs?.nearest(c.x, c.y, w.range * T) ?? null;
+    let best: { x: number; y: number } | null = mob ? this.mobs!.middle(mob) : null;
+    if (!best) {
+      let bestD = w.range * T;
+      for (const t of this.targets) {
+        const d = Math.hypot(t.x - c.x, t.y - c.y);
+        if (d <= bestD) {
+          best = t;
+          bestD = d;
+        }
       }
     }
     if (!best) return;
     this.atkCd = w.every;
     this.player.lookAt(best.x, best.y);
-    this.playAttack(this.player, tool, best.x, best.y);
+    this.playAttack(this.player, tool, best.x, best.y, true, mob);
     store.attack(tool, best.x / T, best.y / T);
   }
 
+  /** Arrows aimed at a monster follow it, so a hop doesn't make them miss. */
+  private flyArrows(dt: number) {
+    for (const a of [...this.arrows]) {
+      const alive = this.mobs?.alive(a.mob);
+      const to = alive ? this.mobs!.middle(a.mob) : { x: a.g.x, y: a.g.y };
+      const dx = to.x - a.g.x;
+      const dy = to.y - a.g.y;
+      const d = Math.hypot(dx, dy);
+      const step = ARROW_SPEED * T * dt;
+      if (!alive || d <= step + 4) {
+        a.g.destroy();
+        this.arrows = this.arrows.filter((q) => q !== a);
+        if (alive) this.hitMob(a.mob, a.dmg);
+        continue;
+      }
+      a.g.x += (dx / d) * step;
+      a.g.y += (dy / d) * step;
+      a.g.setRotation(Math.atan2(dy, dx));
+    }
+  }
+
+  /** This farmer's hit lands on a monster. */
+  private hitMob(m: Mob, dmg: number) {
+    if (!this.mobs?.alive(m)) return;
+    const c = this.mobs.middle(m);
+    sfx.thud();
+    this.damageNumber(c.x, c.y, dmg, true);
+    this.mobs.hit(m, dmg, this.player.x, this.player.y);
+  }
+
+  private damageNumber(x: number, y: number, dmg: number, mine: boolean) {
+    const n = this.add
+      .text(x + (Math.random() - 0.5) * 14, y - T * 0.4, `-${dmg}`, {
+        fontFamily: FONT,
+        fontSize: mine ? '16px' : '13px',
+        fontStyle: '700',
+        color: mine ? '#ffe066' : '#fff8ea',
+        stroke: hex(0x3a2a1a),
+        strokeThickness: 4,
+        resolution: DPR * 2.5,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(30000);
+    this.tweens.add({ targets: n, y: n.y - 22, alpha: { from: 1, to: 0 }, delay: 250, duration: 600, onComplete: () => n.destroy() });
+  }
+
+  // ---------- Health in the woods ----------
+
+  /** A monster bumped this farmer: lose a heart, get pushed back, blink for a moment. */
+  private bumped(m: Mob) {
+    if (this.invuln > 0 || this.fainted || this.clearing) return;
+    this.invuln = 1;
+    this.sinceHit = 0;
+    store.setHealth(store.health - m.def.bump);
+    sfx.nope();
+    this.cameras.main.shake(120, 0.004);
+    const a = Math.atan2(this.player.y - m.y, this.player.x - m.x);
+    for (let i = 0; i < 6; i++) {
+      const nx = this.player.x + Math.cos(a) * T * 0.15;
+      const ny = this.player.y + Math.sin(a) * T * 0.15;
+      if (!this.blocked(nx, this.player.y)) this.player.x = nx;
+      if (!this.blocked(this.player.x, ny)) this.player.y = ny;
+    }
+    this.target = null;
+    this.marker.clear();
+    if (store.health <= 0) this.faint();
+  }
+
+  /** Out of hearts: the farmer faints and wakes up at the campfire. Nothing is lost. */
+  private faint() {
+    this.fainted = true;
+    this.target = null;
+    this.job = null;
+    this.toast('Oof! Too many bumps…', this.player.x, this.player.y - T * 1.3, '#ffe2d6');
+    this.tweens.add({ targets: this.player.g, angle: 90, duration: 300 });
+    this.time.delayedCall(1600, () => {
+      const cam = this.cameras.main;
+      cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+        const fire = WOODS_PROPS.find((p) => p.kind === 'campfire')!;
+        this.player.x = (fire.x + 0.5) * T;
+        this.player.y = (fire.y + 1.6) * T;
+        this.player.g.setAngle(0);
+        this.player.lookAt(this.player.x, this.player.y + T);
+        store.setHealth(store.maxHealth);
+        this.fainted = false;
+        this.invuln = 1.5;
+        cam.fadeIn(400, 0, 0, 0);
+        this.time.delayedCall(300, () => this.toast('Back at the campfire, all better', this.player.x, this.player.y - T * 1.3));
+      });
+      cam.fadeOut(400, 0, 0, 0);
+    });
+  }
+
+  /** Hearts come back slowly when nothing has hit you for a while, and all at once by the campfire. */
+  private heal(dt: number) {
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.player.g.setAlpha(this.invuln > 0 && !this.fainted ? (Math.floor(this.invuln * 10) % 2 ? 0.35 : 1) : 1);
+    this.sinceHit += dt;
+    if (this.fainted || store.health >= store.maxHealth) {
+      this.regenT = 0;
+      return;
+    }
+    const fire = WOODS_PROPS.find((p) => p.kind === 'campfire')!;
+    if (Math.hypot(this.player.x - (fire.x + 0.5) * T, this.player.y - (fire.y + 0.8) * T) < T * 1.7) {
+      store.setHealth(store.maxHealth);
+      sfx.refill();
+      this.burst(this.player.x, this.player.y - T * 0.6, C.berry);
+      this.toast('Warm and cosy: hearts full', this.player.x, this.player.y - T * 1.3);
+      return;
+    }
+    if (this.sinceHit < 5) return;
+    this.regenT += dt;
+    if (this.regenT >= 6) {
+      this.regenT = 0;
+      store.setHealth(store.health + 1);
+    }
+  }
+
+  // ---------- Beating monsters ----------
+
+  private beaten(m: Mob) {
+    const c = this.mobs!.middle(m);
+    sfx.harvest();
+    if (m.kind === 'christoffel') {
+      const got: Partial<Record<ItemId, number>> = {};
+      for (let i = 0; i < BOSS_LOOT; i++) {
+        const id = rollLoot();
+        got[id] = (got[id] ?? 0) + 1;
+      }
+      store.addItems(got);
+      const list = Object.entries(got).map(([id, n]) => `${n} ${itemName(id as ItemId, n!)}`).join(', ');
+      this.toast(`Christoffel left ${list}!`, c.x, c.y - T);
+      return;
+    }
+    const id = rollLoot();
+    store.addItem(id, 1);
+    this.toast(`+1 ${itemName(id, 1)}`, c.x, c.y);
+  }
+
+  private bossWakes() {
+    sfx.caw();
+    this.cameras.main.shake(700, 0.008);
+    this.ui.banner('Christoffel is wakker!');
+  }
+
+  /** Christoffel is beaten: celebrate, then everyone in the woods goes home and the woods reset. */
+  private woodsCleared() {
+    this.clearing = true;
+    sfx.wish();
+    store.setHealth(store.maxHealth);
+    store.remote?.post('helped clear Die Bos: Christoffel is beaten!');
+    this.ui.banner('Die Bos is skoon!', 2400);
+    [3, 2, 1].forEach((n, i) => this.time.delayedCall(2600 + i * 900, () => this.ui.banner(`Home in ${n}…`, 900)));
+    this.time.delayedCall(2600 + 3 * 900, () => {
+      WoodsMonsters.resetRound();
+      this.goMap('farm', true);
+    });
+  }
+
+  private tagText(m: Member) {
+    const h = m.pos?.h;
+    return mapOf(m) === 'woods' && typeof h === 'number' ? `${m.name} ${'♥'.repeat(Math.max(0, Math.min(8, h)))}` : m.name;
+  }
+
   /** Show a swing or an arrow from a farmer towards a spot, then the hit when it lands. */
-  private playAttack(sp: { x: number; y: number }, kind: WeaponKind, tx: number, ty: number, mine = true) {
+  private playAttack(sp: { x: number; y: number }, kind: WeaponKind, tx: number, ty: number, mine = true, mob: Mob | null = null) {
     const c = this.chest(sp);
     const ang = Math.atan2(ty - c.y, tx - c.x);
     const dmg = WEAPONS[kind].damage;
@@ -823,11 +1021,16 @@ export class FarmScene extends Phaser.Scene {
       g.strokePath();
       this.tweens.add({ targets: g, alpha: 0, scale: 1.15, duration: 220, onComplete: () => g.destroy() });
       if (mine) sfx.swish();
-      this.time.delayedCall(90, () => this.hitAt(tx, ty, dmg, mine));
+      this.time.delayedCall(90, () => (mob ? this.hitMob(mob, dmg) : this.hitAt(tx, ty, dmg, mine)));
       return;
     }
     const g = this.add.graphics().setDepth(20000).setPosition(c.x, c.y).setRotation(ang);
     drawArrow(g, T * 0.6);
+    if (mob) {
+      if (mine) sfx.twang();
+      this.arrows.push({ g, mob, dmg });
+      return;
+    }
     const d = Math.hypot(tx - c.x, ty - c.y);
     if (mine) sfx.twang();
     this.tweens.add({
@@ -861,19 +1064,7 @@ export class FarmScene extends Phaser.Scene {
     this.tweens.killTweensOf(t.g);
     t.g.x = t.homeX;
     this.tweens.add({ targets: t.g, x: t.homeX + 4, duration: 50, yoyo: true, repeat: 2, onComplete: () => (t.g.x = t.homeX) });
-    const n = this.add
-      .text(x + (Math.random() - 0.5) * 14, y - T * 0.4, `-${dmg}`, {
-        fontFamily: FONT,
-        fontSize: mine ? '16px' : '13px',
-        fontStyle: '700',
-        color: mine ? '#ffe066' : '#fff8ea',
-        stroke: hex(0x3a2a1a),
-        strokeThickness: 4,
-        resolution: DPR * 2.5,
-      })
-      .setOrigin(0.5, 1)
-      .setDepth(30000);
-    this.tweens.add({ targets: n, y: n.y - 22, alpha: { from: 1, to: 0 }, delay: 250, duration: 600, onComplete: () => n.destroy() });
+    this.damageNumber(x, y, dmg, mine);
   }
 
   /** Plant or water the field tile under the farmer's feet, depending on the tool in hand. */
@@ -1075,9 +1266,10 @@ export class FarmScene extends Phaser.Scene {
     const k = this.keys;
     let dx = (k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0);
     let dy = (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0);
-    if (this.ui.panelOpen || this.switching) {
+    if (this.ui.panelOpen || this.switching || this.fainted) {
       dx = dy = 0;
       this.stick = null;
+      if (this.fainted) this.target = null;
     }
     const st = dx || dy ? null : this.stickDir();
     if (st) {
@@ -1147,6 +1339,11 @@ export class FarmScene extends Phaser.Scene {
     this.drawStick();
     this.myBubble?.setPosition(this.player.x, this.player.y - T * 1.25).setDepth(10001 + this.player.y);
     this.walkOverField();
+    if (this.mobs) {
+      this.mobs.update(dt, this.player, this.fainted || this.clearing || this.switching);
+      this.heal(dt);
+      this.flyArrows(dt);
+    }
     this.autoAttack(dt);
     this.checkExit();
     store.sendPos({ x: this.player.x / T, y: this.player.y / T });
