@@ -9,12 +9,14 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
-**Phase 2: one shared family farm.** The first player taps *Start a new family farm* and
-gets a 6-letter family code; everyone else types that code to join. From then on every
-phone and computer sees the same fields, storehouse, wishes and hearts, crops keep growing
-while nobody plays, and the Family button shows who is on the farm and a noticeboard of
-what everyone did. Phase 1 farming (plant, water, harvest, fish, fill villager wishes)
-works the same, and *Just play on this device* still plays offline.
+**Phase 3: more games and family projects.** Three new mini games pay into the family
+storehouse: **Harvest Rush** (ring the bell: grab crops as they pop up, shoo the crows),
+**Kitchen Rush** (in the farmhouse: chop, stir and bake meals from the storehouse) and
+**Animal Round-up** (at the barn: guide chickens and sheep into the pen for eggs and wool).
+**Family projects** (Projects button) are shared goals with progress bars: fixing the bridge
+opens the river meadow with a second field, and repairing the greenhouse makes every crop
+grow faster. Each player picks Easy, Normal or Tricky for the games (in the game, or in the
+storehouse). Phase 2 still applies: one shared farm per family, joined with a 6-letter code.
 
 Firebase setup for the shared farm: see [docs/firebase-setup.md](docs/firebase-setup.md).
 
@@ -60,8 +62,9 @@ src/
   config.ts          tile size, walking speed, storage keys
   art/               palette, characters, buildings, crops, animals, icons (all drawn in code)
   world/map.ts       the farm layout
-  game/              farm state, crops and items, villagers, the store that changes the farm
-  scenes/            Boot, Title (pick a farmer), Farm, UI overlay, Fishing
+  game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
+  scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
+                     Fishing, HarvestRush, Kitchen, Roundup (shared pieces in mini.ts)
   sfx.ts             small synthesised sound effects
   net/firebase.ts    Firebase settings and anonymous sign-in
   net/remote.ts      the shared farm, noticeboard and members in the Realtime Database

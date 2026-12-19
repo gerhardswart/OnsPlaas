@@ -4,10 +4,9 @@ import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
 import { drawDrop } from '../art/icons';
-import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, POND, SPAWN, Prop, hash } from '../world/map';
+import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks } from '../world/map';
 import { loadLook } from '../save';
 import { store, ActResult } from '../game/store';
-import { secondsLeft } from '../game/state';
 import { sfx, unlockAudio } from '../sfx';
 import type { UIScene } from './UIScene';
 import type { Member } from '../net/remote';
@@ -72,6 +71,7 @@ export class FarmScene extends Phaser.Scene {
   private marker!: Phaser.GameObjects.Graphics;
   private highlight!: Phaser.GameObjects.Graphics;
   private tickTimer = 0;
+  private open: Unlocks = { bridge: false, greenhouse: false };
 
   constructor() {
     super('Farm');
@@ -81,8 +81,9 @@ export class FarmScene extends Phaser.Scene {
     return this.scene.get('UI') as UIScene;
   }
 
-  create() {
-    this.ground = buildGround();
+  create(data?: { x?: number; y?: number; cheer?: string }) {
+    this.open = store.unlocks();
+    this.ground = buildGround(this.open);
     this.animals = [];
     this.plots = [];
     this.target = null;
@@ -93,15 +94,26 @@ export class FarmScene extends Phaser.Scene {
     this.highlight = this.add.graphics().setDepth(-4);
 
     // Field plots, redrawn from the farm state
-    for (let y = FIELD.y; y < FIELD.y + FIELD.h; y++) {
-      for (let x = FIELD.x; x < FIELD.x + FIELD.w; x++) {
-        const crop = this.add.graphics().setPosition(x * T, y * T).setDepth(y * T + T * 0.5);
-        const marker = this.add.graphics().setPosition(x * T, y * T).setDepth(9000);
-        this.plots.push({ tx: x, ty: y, crop, marker, sig: '' });
+    for (const f of this.open.bridge ? [FIELD, MEADOW_FIELD] : [FIELD]) {
+      for (let y = f.y; y < f.y + f.h; y++) {
+        for (let x = f.x; x < f.x + f.w; x++) {
+          const crop = this.add.graphics().setPosition(x * T, y * T).setDepth(y * T + T * 0.5);
+          const marker = this.add.graphics().setPosition(x * T, y * T).setDepth(9000);
+          this.plots.push({ tx: x, ty: y, crop, marker, sig: '' });
+        }
       }
     }
     this.refreshPlots();
-    const onChange = () => this.refreshPlots();
+    const onChange = () => {
+      // A family project opened a new part of the farm (maybe on someone else's phone): rebuild the map.
+      const u = store.unlocks();
+      if (u.bridge !== this.open.bridge || u.greenhouse !== this.open.greenhouse) {
+        const cheer = u.bridge && !this.open.bridge ? 'The bridge is fixed! Go see the river meadow.' : 'The greenhouse is repaired! Crops grow faster.';
+        this.scene.restart({ x: this.player.x, y: this.player.y, cheer });
+        return;
+      }
+      this.refreshPlots();
+    };
     store.on('change', onChange);
 
     // Trees
@@ -112,19 +124,24 @@ export class FarmScene extends Phaser.Scene {
         drawTree(g, hash(x * 3, y * 5));
       }
     }
-    for (let y = 1; y < MAP_H - 1; y += 2) {
-      const g = this.add.graphics().setPosition(28.3 * T, y * T).setDepth((y + 1) * T);
-      drawTree(g, hash(y, 9));
+    if (!this.open.bridge) {
+      // The overgrown meadow across the river
+      for (let y = 1; y < MAP_H - 1; y += 2) {
+        const g = this.add.graphics().setPosition(28.3 * T, y * T).setDepth((y + 1) * T);
+        drawTree(g, hash(y, 9));
+      }
     }
 
     for (const p of PROPS) {
       const g = this.add.graphics().setPosition(p.x * T, p.y * T).setDepth((p.y + p.h) * T - 2);
-      drawProp(g, p);
-      this.label(p.label, (p.x + p.w / 2) * T, (p.y + p.h) * T + 10);
+      drawProp(g, p, p.kind === 'greenhouse' && this.open.greenhouse);
+      const name = p.kind === 'greenhouse' && this.open.greenhouse ? 'Greenhouse' : p.label;
+      this.label(name, (p.x + p.w / 2) * T, (p.y + p.h) * T + 10);
     }
     this.label('Fields', (FIELD.x + FIELD.w / 2) * T, (FIELD.y + FIELD.h) * T + 10);
     this.label('Pond: tap to fish', (POND.x + POND.w / 2) * T, (POND.y + POND.h) * T + 8);
-    this.label('Broken bridge', 26.5 * T, 11.2 * T);
+    if (this.open.bridge) this.label('Meadow field', (MEADOW_FIELD.x + MEADOW_FIELD.w / 2) * T, (MEADOW_FIELD.y + MEADOW_FIELD.h) * T + 6);
+    else this.label('Broken bridge: tap it', 26.5 * T, 11.2 * T);
 
     drawPenFence(this.add.graphics().setDepth(PEN.y * T + 2));
 
@@ -143,7 +160,7 @@ export class FarmScene extends Phaser.Scene {
     }
 
     const look = loadLook();
-    this.player = new CritterSprite(this, SPAWN.x * T, SPAWN.y * T, CRITTERS[look.critter], SCARVES[look.scarf], T * 1.15);
+    this.player = new CritterSprite(this, data?.x ?? SPAWN.x * T, data?.y ?? SPAWN.y * T, CRITTERS[look.critter], SCARVES[look.scarf], T * 1.15);
     this.marker = this.add.graphics().setDepth(-5);
 
     const kb = this.input.keyboard!;
@@ -174,9 +191,19 @@ export class FarmScene extends Phaser.Scene {
       this.others.forEach((o) => this.dropOther(o));
       this.others.clear();
     });
-    this.events.on('resume', () => this.refreshPlots());
+    const onResume = () => this.refreshPlots();
+    this.events.on('resume', onResume);
+    this.events.once('shutdown', () => this.events.off('resume', onResume));
 
     this.scene.launch('UI');
+    if (data?.cheer) {
+      const msg = data.cheer;
+      this.time.delayedCall(400, () => {
+        sfx.catch();
+        this.toast(msg, this.player.x, this.player.y - T * 1.6);
+        this.burst(this.player.x, this.player.y - T, C.gold);
+      });
+    }
   }
 
   private fitCamera() {
@@ -330,6 +357,10 @@ export class FarmScene extends Phaser.Scene {
     const prop = this.propAt(wx, wy);
     if (prop) return this.startJob({ kind: 'prop', prop, rect: { x: prop.x * T, y: prop.y * T, w: prop.w * T, h: prop.h * T } });
     if (store.plot(tx, ty)) return this.startJob({ kind: 'plot', tx, ty, rect: { x: tx * T, y: ty * T, w: T, h: T } });
+    if (this.ground[ty]?.[tx] === 'b') {
+      const sign = PROPS.find((q) => q.kind === 'sign')!;
+      return this.startJob({ kind: 'prop', prop: sign, rect: { x: tx * T, y: ty * T, w: T, h: T } });
+    }
     if (this.ground[ty]?.[tx] === 'w') {
       return this.startJob({ kind: 'pond', rect: { x: tx * T, y: ty * T, w: T, h: T } });
     }
@@ -375,7 +406,7 @@ export class FarmScene extends Phaser.Scene {
     this.highlight.clear();
     this.player.lookAt(job.rect.x + job.rect.w / 2, job.rect.y + job.rect.h / 2);
     if (job.kind === 'plot') this.usePlot(job.tx, job.ty);
-    else if (job.kind === 'pond') this.goFishing();
+    else if (job.kind === 'pond') this.goMini('Fishing');
     else this.useProp(job.prop);
   }
 
@@ -394,7 +425,7 @@ export class FarmScene extends Phaser.Scene {
     const hx = Math.floor(this.player.x / T);
     const hy = Math.floor((this.player.y - 4) / T);
     if (store.plot(hx, hy)) return this.usePlot(hx, hy);
-    if (this.ground[ty]?.[tx] === 'w') return this.goFishing();
+    if (this.ground[ty]?.[tx] === 'w') return this.goMini('Fishing');
   }
 
   private usePlot(tx: number, ty: number) {
@@ -402,8 +433,7 @@ export class FarmScene extends Phaser.Scene {
     const x = (tx + 0.5) * T;
     const y = ty * T;
     if (r.kind === 'info') {
-      const p = store.plot(tx, ty);
-      const left = p ? secondsLeft(p) : null;
+      const left = store.secondsLeft(tx, ty);
       this.toast(left != null ? `Growing… ${fmt(left)} to go` : r.msg, x, y);
       return;
     }
@@ -423,6 +453,17 @@ export class FarmScene extends Phaser.Scene {
         const r = store.refillWater();
         return this.feedback(r, (p.x + 0.5) * T, p.y * T, sfx.refill);
       }
+      case 'house':
+        return this.goMini('Kitchen');
+      case 'barn':
+        return this.goMini('Roundup');
+      case 'bell':
+        return this.goMini('HarvestRush');
+      case 'greenhouse':
+        return this.ui.openProjects('greenhouse');
+      case 'sign':
+        if (this.open.bridge) return this.showBubble({ ...p, note: 'The river meadow. Plant more crops in the meadow field!' });
+        return this.ui.openProjects('bridge');
       default:
         return this.showBubble(p);
     }
@@ -438,14 +479,15 @@ export class FarmScene extends Phaser.Scene {
     this.toast(r.msg, x, y, r.ok ? hex(C.cream) : '#ffe2d6');
   }
 
-  private goFishing() {
+  /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
+  private goMini(key: 'Fishing' | 'Kitchen' | 'Roundup' | 'HarvestRush') {
     this.job = null;
     this.target = null;
     this.marker.clear();
     this.highlight.clear();
     this.scene.pause();
     this.scene.sleep('UI');
-    this.scene.launch('Fishing');
+    this.scene.launch(key);
   }
 
   // ---------- Little bits of feedback ----------

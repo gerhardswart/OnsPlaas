@@ -40,4 +40,9 @@ export const sfx = {
   catch: () => [523, 659, 784].forEach((f, i) => tone(f, 0.16, 'triangle', 0.07, i * 0.08)),
   wish: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.07, i * 0.1)),
   away: () => tone(400, 0.3, 'sine', 0.05, 0, 200),
+  pop: () => tone(520, 0.08, 'sine', 0.05, 0, 780),
+  chop: () => tone(180, 0.05, 'square', 0.035),
+  caw: () => { tone(300, 0.12, 'sawtooth', 0.03, 0, 220); tone(280, 0.12, 'sawtooth', 0.03, 0.14, 200); },
+  shoo: () => tone(700, 0.12, 'triangle', 0.05, 0, 1100),
+  cluck: () => { tone(760, 0.05, 'square', 0.03); tone(640, 0.06, 'square', 0.03, 0.07); },
 };
