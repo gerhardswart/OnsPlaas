@@ -41,11 +41,11 @@ export interface Prop {
 
 export const PROPS: Prop[] = [
   { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Farmhouse kitchen', note: 'Kitchen Rush cooking opens here in Phase 3.' },
-  { kind: 'shed', x: 3, y: 2, w: 2, h: 2, label: 'Seed shed', note: 'Pick your seeds here in Phase 1.' },
-  { kind: 'board', x: 10, y: 2, w: 1, h: 1, label: 'Wish board', note: 'Villager wishes appear here in Phase 1.' },
+  { kind: 'shed', x: 3, y: 2, w: 2, h: 2, label: 'Seed shed', note: 'Pick which seeds to plant.' },
+  { kind: 'board', x: 10, y: 2, w: 1, h: 1, label: 'Wish board', note: 'Fill villager wishes to earn hearts.' },
   { kind: 'barn', x: 3, y: 14, w: 4, h: 3, label: 'Barn', note: 'Animals and Animal Round-up arrive in Phase 3.' },
   { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse', note: 'A family project will repair this.' },
-  { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Festival bell', note: 'Ring it together for mini games.' },
+  { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Festival bell', note: 'Festival mini games arrive in Phase 3.' },
   { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
 ];

@@ -262,6 +262,21 @@ export class CritterSprite {
     this.place();
   }
 
+  /** The direction the critter is looking, as a unit step. */
+  get facing() {
+    if (this.dir === 'side') return { x: this.left ? -1 : 1, y: 0 };
+    return { x: 0, y: this.dir === 'up' ? -1 : 1 };
+  }
+
+  /** Turn to look toward a world point. */
+  lookAt(px: number, py: number) {
+    const dx = px - this.x;
+    const dy = py - this.y;
+    if (Math.abs(dx) > Math.abs(dy)) this.face('side', dx < 0);
+    else this.face(dy < 0 ? 'up' : 'down');
+    this.place();
+  }
+
   face(dir: Dir, left = false) {
     this.dir = dir;
     this.left = left;

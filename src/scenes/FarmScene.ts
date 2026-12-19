@@ -2,12 +2,31 @@ import Phaser from 'phaser';
 import { TILE, WALK_SPEED, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
-import { drawGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep, CROPS } from '../art/world';
-import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, SPAWN, Prop, hash } from '../world/map';
+import { drawGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
+import { drawDrop } from '../art/icons';
+import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, POND, SPAWN, Prop, hash } from '../world/map';
 import { loadLook } from '../save';
+import { store, ActResult } from '../game/store';
+import { secondsLeft } from '../game/state';
+import { sfx, unlockAudio } from '../sfx';
+import type { UIScene } from './UIScene';
 
 const T = TILE;
 const RADIUS = T * 0.28;
+/** How close (from the feet to the edge of a thing) the farmer must be to use it. */
+const REACH = T * 0.8;
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+type Job =
+  | { kind: 'plot'; tx: number; ty: number; rect: Rect }
+  | { kind: 'prop'; prop: Prop; rect: Rect }
+  | { kind: 'pond'; rect: Rect };
 
 interface Animal {
   g: Phaser.GameObjects.Graphics;
@@ -21,41 +40,58 @@ interface Animal {
   frame: number;
 }
 
-/**
- * The shared farm. In Phase 0 this is an art and feel preview: walk around,
- * see the buildings, crops and animals. Farming arrives in Phase 1.
- */
+interface PlotView {
+  tx: number;
+  ty: number;
+  crop: Phaser.GameObjects.Graphics;
+  marker: Phaser.GameObjects.Graphics;
+  sig: string;
+}
+
+/** The shared farm: walk, plant, water, harvest, fish and visit the Wish board. */
 export class FarmScene extends Phaser.Scene {
   private ground!: Ground[][];
   private player!: CritterSprite;
   private target: { x: number; y: number } | null = null;
+  private job: Job | null = null;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
   private animals: Animal[] = [];
+  private plots: PlotView[] = [];
   private bubble?: Phaser.GameObjects.Container;
   private marker!: Phaser.GameObjects.Graphics;
+  private highlight!: Phaser.GameObjects.Graphics;
+  private tickTimer = 0;
 
   constructor() {
     super('Farm');
   }
 
+  private get ui() {
+    return this.scene.get('UI') as UIScene;
+  }
+
   create() {
     this.ground = buildGround();
     this.animals = [];
+    this.plots = [];
     this.target = null;
+    this.job = null;
 
     const ground = this.add.graphics().setDepth(-10);
     drawGround(ground, this.ground);
+    this.highlight = this.add.graphics().setDepth(-4);
 
-    // Sample crops in the field so the look can be judged at every stage
+    // Field plots, redrawn from the farm state
     for (let y = FIELD.y; y < FIELD.y + FIELD.h; y++) {
       for (let x = FIELD.x; x < FIELD.x + FIELD.w; x++) {
-        const col = x - FIELD.x;
-        const kind = CROPS[Math.floor(col / 2) % CROPS.length];
-        const stage = y - FIELD.y >= 2 ? 2 : y - FIELD.y;
-        const g = this.add.graphics().setPosition(x * T, y * T).setDepth(y * T + 1 - T);
-        drawCrop(g, kind, stage, stage < 2 && (x + y) % 2 === 0);
+        const crop = this.add.graphics().setPosition(x * T, y * T).setDepth(y * T + T * 0.5);
+        const marker = this.add.graphics().setPosition(x * T, y * T).setDepth(9000);
+        this.plots.push({ tx: x, ty: y, crop, marker, sig: '' });
       }
     }
+    this.refreshPlots();
+    const onChange = () => this.refreshPlots();
+    store.on('change', onChange);
 
     // Trees
     for (let y = 0; y < MAP_H; y++) {
@@ -65,32 +101,26 @@ export class FarmScene extends Phaser.Scene {
         drawTree(g, hash(x * 3, y * 5));
       }
     }
-    // A row of trees across the top edge of the meadow, beyond the river
     for (let y = 1; y < MAP_H - 1; y += 2) {
-      const g = this.add.graphics().setPosition(28.3 * T, y * T).setDepth((y + 1) * T).setAlpha(0.95);
+      const g = this.add.graphics().setPosition(28.3 * T, y * T).setDepth((y + 1) * T);
       drawTree(g, hash(y, 9));
     }
 
-    // Buildings and props with labels
     for (const p of PROPS) {
       const g = this.add.graphics().setPosition(p.x * T, p.y * T).setDepth((p.y + p.h) * T - 2);
       drawProp(g, p);
       this.label(p.label, (p.x + p.w / 2) * T, (p.y + p.h) * T + 10);
     }
     this.label('Fields', (FIELD.x + FIELD.w / 2) * T, (FIELD.y + FIELD.h) * T + 10);
-    this.label('Pond', 21.5 * T, 18.2 * T);
+    this.label('Pond: tap to fish', (POND.x + POND.w / 2) * T, (POND.y + POND.h) * T + 8);
     this.label('Broken bridge', 26.5 * T, 11.2 * T);
 
-    const fence = this.add.graphics().setDepth(PEN.y * T + 2);
-    drawPenFence(fence);
+    drawPenFence(this.add.graphics().setDepth(PEN.y * T + 2));
 
-    // Animals in the pen
     for (let i = 0; i < 6; i++) {
-      const kind = i < 4 ? 'chicken' : 'sheep';
-      const g = this.add.graphics();
       this.animals.push({
-        g,
-        kind,
+        g: this.add.graphics(),
+        kind: i < 4 ? 'chicken' : 'sheep',
         x: (PEN.x + 0.6 + Math.random() * (PEN.w - 1.2)) * T,
         y: (PEN.y + 0.8 + Math.random() * (PEN.h - 1.2)) * T,
         vx: 0,
@@ -101,28 +131,30 @@ export class FarmScene extends Phaser.Scene {
       });
     }
 
-    // Player
     const look = loadLook();
     this.player = new CritterSprite(this, SPAWN.x * T, SPAWN.y * T, CRITTERS[look.critter], SCARVES[look.scarf], T * 1.15);
-
     this.marker = this.add.graphics().setDepth(-5);
 
-    // Input
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('up,down,left,right,w,a,s,d') as FarmScene['keys'];
+    kb.on('keydown-SPACE', () => this.actInFront());
+    kb.on('keydown-E', () => this.actInFront());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onTap(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (p.isDown) this.setTarget(p.worldX, p.worldY);
+      if (p.isDown && !this.job && !this.ui.isPointerOverUI(p)) this.setTarget(p.worldX, p.worldY);
     });
 
-    // Camera
     const cam = this.cameras.main;
     cam.setBounds(0, 0, MAP_W * T, MAP_H * T);
     cam.startFollow(this.player.g, true, 0.12, 0.12);
     this.fitCamera();
     const onResize = () => this.fitCamera();
     this.scale.on('resize', onResize);
-    this.events.once('shutdown', () => this.scale.off('resize', onResize));
+    this.events.once('shutdown', () => {
+      this.scale.off('resize', onResize);
+      store.off('change', onChange);
+    });
+    this.events.on('resume', () => this.refreshPlots());
 
     this.scene.launch('UI');
   }
@@ -150,18 +182,197 @@ export class FarmScene extends Phaser.Scene {
       .setDepth(10000);
   }
 
+  // ---------- Field drawing ----------
+
+  private refreshPlots() {
+    for (const v of this.plots) {
+      const p = store.plot(v.tx, v.ty);
+      if (!p) continue;
+      const sig = `${p.crop}|${p.stage}|${p.wateredAt != null}`;
+      if (sig === v.sig) continue;
+      v.sig = sig;
+      v.crop.clear();
+      v.marker.clear();
+      if (p.crop) drawCrop(v.crop, p.crop, p.stage, p.wateredAt != null);
+      if (p.crop && p.stage < 2 && p.wateredAt == null) drawDrop(v.marker, T * 0.78, T * 0.12, 14);
+      if (p.crop && p.stage === 2) {
+        v.marker.fillStyle(C.white, 0.95);
+        v.marker.fillCircle(T * 0.82, T * 0.12, 3);
+        v.marker.fillCircle(T * 0.7, T * 0.02, 2);
+        v.marker.fillStyle(C.gold, 1);
+        v.marker.fillCircle(T * 0.9, T * 0.02, 2.2);
+      }
+    }
+  }
+
+  // ---------- Tapping and doing ----------
+
   private propAt(wx: number, wy: number): Prop | undefined {
     return PROPS.find((p) => wx >= p.x * T && wx <= (p.x + p.w) * T && wy >= p.y * T - T * 0.5 && wy <= (p.y + p.h) * T);
   }
 
   private onTap(p: Phaser.Input.Pointer) {
-    const prop = this.propAt(p.worldX, p.worldY);
-    if (prop) {
-      this.showBubble(prop);
-      this.setTarget((prop.x + prop.w / 2) * T, (prop.y + prop.h) * T + T * 0.55);
+    unlockAudio();
+    if (this.ui.isPointerOverUI(p)) return;
+    const wx = p.worldX;
+    const wy = p.worldY;
+    const tx = Math.floor(wx / T);
+    const ty = Math.floor(wy / T);
+    const prop = this.propAt(wx, wy);
+    if (prop) return this.startJob({ kind: 'prop', prop, rect: { x: prop.x * T, y: prop.y * T, w: prop.w * T, h: prop.h * T } });
+    if (store.plot(tx, ty)) return this.startJob({ kind: 'plot', tx, ty, rect: { x: tx * T, y: ty * T, w: T, h: T } });
+    if (this.ground[ty]?.[tx] === 'w') {
+      return this.startJob({ kind: 'pond', rect: { x: tx * T, y: ty * T, w: T, h: T } });
+    }
+    this.job = null;
+    this.highlight.clear();
+    this.setTarget(wx, wy);
+  }
+
+  /** Walk to the nearest spot beside the thing, then do it. */
+  private startJob(job: Job) {
+    this.job = job;
+    const r = job.rect;
+    if (job.kind === 'plot') {
+      // Field tiles can be walked on: stand just below the tile so the crop stays visible.
+      this.setTarget(r.x + r.w / 2, r.y + r.h + T * 0.15);
+    } else {
+      const px = Phaser.Math.Clamp(this.player.x, r.x, r.x + r.w);
+      const py = Phaser.Math.Clamp(this.player.y, r.y, r.y + r.h);
+      const dx = this.player.x - px;
+      const dy = this.player.y - py;
+      const d = Math.hypot(dx, dy) || 1;
+      this.setTarget(px + (dx / d) * T * 0.55, py + (dy / d) * T * 0.55);
+    }
+    this.highlight.clear();
+    this.highlight.lineStyle(2.5, C.cream, 0.95);
+    this.highlight.strokeRoundedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6);
+    if (this.inReach(r)) this.doJob();
+  }
+
+  private inReach(r: Rect) {
+    const cy = this.player.y - T * 0.2;
+    const px = Phaser.Math.Clamp(this.player.x, r.x, r.x + r.w);
+    const py = Phaser.Math.Clamp(cy, r.y, r.y + r.h);
+    return Math.hypot(this.player.x - px, cy - py) <= REACH;
+  }
+
+  private doJob() {
+    const job = this.job;
+    if (!job) return;
+    this.job = null;
+    this.target = null;
+    this.marker.clear();
+    this.highlight.clear();
+    this.player.lookAt(job.rect.x + job.rect.w / 2, job.rect.y + job.rect.h / 2);
+    if (job.kind === 'plot') this.usePlot(job.tx, job.ty);
+    else if (job.kind === 'pond') this.goFishing();
+    else this.useProp(job.prop);
+  }
+
+  /** Keyboard: use whatever is in front of the farmer. */
+  private actInFront() {
+    unlockAudio();
+    if (this.ui.panelOpen) return;
+    const f = this.player.facing;
+    const fx = this.player.x + f.x * T * 0.7;
+    const fy = this.player.y - T * 0.2 + f.y * T * 0.7;
+    const tx = Math.floor(fx / T);
+    const ty = Math.floor(fy / T);
+    const prop = this.propAt(fx, fy);
+    if (prop) return this.useProp(prop);
+    if (store.plot(tx, ty)) return this.usePlot(tx, ty);
+    const hx = Math.floor(this.player.x / T);
+    const hy = Math.floor((this.player.y - 4) / T);
+    if (store.plot(hx, hy)) return this.usePlot(hx, hy);
+    if (this.ground[ty]?.[tx] === 'w') return this.goFishing();
+  }
+
+  private usePlot(tx: number, ty: number) {
+    const r = store.usePlot(tx, ty);
+    const x = (tx + 0.5) * T;
+    const y = ty * T;
+    if (r.kind === 'info') {
+      const p = store.plot(tx, ty);
+      const left = p ? secondsLeft(p) : null;
+      this.toast(left != null ? `Growing… ${fmt(left)} to go` : r.msg, x, y);
       return;
     }
-    this.setTarget(p.worldX, p.worldY);
+    this.feedback(r, x, y);
+    if (r.kind === 'harvest') this.burst(x, y + T * 0.5, C.gold);
+    if (r.kind === 'water' && r.ok) this.burst(x, y + T * 0.5, 0x4aa3d8);
+  }
+
+  private useProp(p: Prop) {
+    sfx.tap();
+    switch (p.kind) {
+      case 'board':
+        return this.ui.openWishes();
+      case 'shed':
+        return this.ui.openSeeds();
+      case 'well': {
+        const r = store.refillWater();
+        return this.feedback(r, (p.x + 0.5) * T, p.y * T, sfx.refill);
+      }
+      default:
+        return this.showBubble(p);
+    }
+  }
+
+  private feedback(r: ActResult, x: number, y: number, sound?: () => void) {
+    if (!r.msg) return;
+    if (sound) sound();
+    else if (r.kind === 'plant') sfx.plant();
+    else if (r.kind === 'water' && r.ok) sfx.water();
+    else if (r.kind === 'harvest') sfx.harvest();
+    else if (!r.ok) sfx.nope();
+    this.toast(r.msg, x, y, r.ok ? hex(C.cream) : '#ffe2d6');
+  }
+
+  private goFishing() {
+    this.job = null;
+    this.target = null;
+    this.marker.clear();
+    this.highlight.clear();
+    this.scene.pause();
+    this.scene.sleep('UI');
+    this.scene.launch('Fishing');
+  }
+
+  // ---------- Little bits of feedback ----------
+
+  toast(msg: string, x: number, y: number, color = hex(C.cream)) {
+    const t = this.add
+      .text(x, y, msg, {
+        fontFamily: FONT,
+        fontSize: '13px',
+        fontStyle: '700',
+        color,
+        stroke: hex(0x3a2a1a),
+        strokeThickness: 4,
+        resolution: DPR * 2.5,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(30000);
+    this.tweens.add({ targets: t, y: y - 26, alpha: { from: 1, to: 0 }, delay: 700, duration: 900, onComplete: () => t.destroy() });
+  }
+
+  private burst(x: number, y: number, color: number) {
+    for (let i = 0; i < 7; i++) {
+      const g = this.add.graphics().setDepth(29000);
+      g.fillStyle(color, 1);
+      g.fillCircle(0, 0, 2.5 + Math.random() * 1.5);
+      g.setPosition(x, y);
+      const a = Math.random() * Math.PI * 2;
+      this.tweens.add({
+        targets: g,
+        x: x + Math.cos(a) * 18,
+        y: y + Math.sin(a) * 12 - 10,
+        alpha: 0,
+        duration: 500 + Math.random() * 200,
+        onComplete: () => g.destroy(),
+      });
+    }
   }
 
   private setTarget(x: number, y: number) {
@@ -188,7 +399,8 @@ export class FarmScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 1);
     const bg = this.add.graphics();
-    const w = t.width + 18, h = t.height + 12;
+    const w = t.width + 18;
+    const h = t.height + 12;
     bg.fillStyle(C.cream, 0.97);
     bg.fillRoundedRect(-w / 2, -h - 6, w, h, 10);
     bg.fillTriangle(-7, -7, 7, -7, 0, 2);
@@ -201,6 +413,8 @@ export class FarmScene extends Phaser.Scene {
     });
   }
 
+  // ---------- Moving ----------
+
   private blocked(x: number, y: number) {
     const r = RADIUS;
     for (const [ox, oy] of [[-r, -r * 0.6], [r, -r * 0.6], [-r, r * 0.4], [r, r * 0.4]]) {
@@ -209,14 +423,26 @@ export class FarmScene extends Phaser.Scene {
     return false;
   }
 
-  update(_t: number, dtMs: number) {
+  update(time: number, dtMs: number) {
     const dt = Math.min(dtMs / 1000, 0.05);
+
+    this.tickTimer -= dt;
+    if (this.tickTimer <= 0) {
+      this.tickTimer = 1;
+      store.tick();
+    }
+
     const k = this.keys;
     let dx = (k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0);
     let dy = (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0);
+    if (this.ui.panelOpen) dx = dy = 0;
     if (dx || dy) {
       this.target = null;
+      this.job = null;
       this.marker.clear();
+      this.highlight.clear();
+    } else if (this.job && this.inReach(this.job.rect)) {
+      this.doJob();
     } else if (this.target) {
       const tx = this.target.x - this.player.x;
       const ty = this.target.y - this.player.y;
@@ -224,6 +450,7 @@ export class FarmScene extends Phaser.Scene {
       if (d < 4) {
         this.target = null;
         this.marker.clear();
+        if (this.job) this.doJob();
       } else {
         dx = tx / d;
         dy = ty / d;
@@ -248,9 +475,18 @@ export class FarmScene extends Phaser.Scene {
       if (!moved && this.target) {
         this.target = null;
         this.marker.clear();
+        if (this.job && this.inReach(this.job.rect)) this.doJob();
+        else {
+          this.job = null;
+          this.highlight.clear();
+        }
       }
     }
     this.player.move(dx, dy, dt);
+
+    // Gentle bob on the "needs water" and "ready" markers
+    const bob = Math.sin(time / 300) * 2;
+    for (const v of this.plots) v.marker.y = v.ty * T + bob;
 
     for (const a of this.animals) this.updateAnimal(a, dt);
   }
@@ -265,8 +501,10 @@ export class FarmScene extends Phaser.Scene {
       a.vx = Math.cos(ang) * sp;
       a.vy = Math.sin(ang) * sp;
     }
-    const minX = (PEN.x + 0.4) * T, maxX = (PEN.x + PEN.w - 0.4) * T;
-    const minY = (PEN.y + 0.6) * T, maxY = (PEN.y + PEN.h - 0.2) * T;
+    const minX = (PEN.x + 0.4) * T;
+    const maxX = (PEN.x + PEN.w - 0.4) * T;
+    const minY = (PEN.y + 0.6) * T;
+    const maxY = (PEN.y + PEN.h - 0.2) * T;
     a.x += a.vx * dt;
     a.y += a.vy * dt;
     if (a.x < minX || a.x > maxX) {
@@ -288,4 +526,10 @@ export class FarmScene extends Phaser.Scene {
     if (Math.abs(a.vx) > 1) a.g.setScale(a.vx < 0 ? -1 : 1, 1);
     a.g.setPosition(a.x, a.y).setDepth(a.y);
   }
+}
+
+function fmt(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
 }

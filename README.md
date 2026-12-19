@@ -9,8 +9,13 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
-**Phase 0: setup and art preview.** Pick a farmer, walk around the farm and see the
-buildings, crops and animals. Farming starts in Phase 1.
+**Phase 1: farming on one device.** Pick a farmer, then plant, water and harvest four crops
+that grow in real time, fill your watering can at the well, fish at the pond, and give
+villagers what they wish for to earn hearts. Progress saves on the device; Phase 2 moves
+the farm online so the whole family shares it.
+
+How to play: tap a spot to walk there, tap something to use it. On a keyboard, use
+WASD or the arrow keys to walk and Space or E to use what is in front of you.
 
 | Phase | What it adds |
 | --- | --- |
@@ -49,9 +54,11 @@ Pushing to `main` builds the game and publishes it with GitHub Pages
 src/
   main.ts            game start-up, sharp rendering on phones
   config.ts          tile size, walking speed, storage keys
-  art/               palette, characters, buildings, crops, animals (all drawn in code)
+  art/               palette, characters, buildings, crops, animals, icons (all drawn in code)
   world/map.ts       the farm layout
-  scenes/            Boot, Title (pick a farmer), Farm, UI overlay
+  game/              farm state, crops and items, villagers, the store that changes the farm
+  scenes/            Boot, Title (pick a farmer), Farm, UI overlay, Fishing
+  sfx.ts             small synthesised sound effects
   net/firebase.ts    settings for the online farm (used from Phase 2)
 public/              web app manifest, service worker, icons
 docs/                setup guides
