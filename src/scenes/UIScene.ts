@@ -19,6 +19,7 @@ import { CRITTERS, SCARVES } from '../art/characters';
 import type { FeedItem } from '../net/remote';
 import { LIVE_NAME, LIVE_SCENE } from '../net/live';
 import type { FarmScene } from './FarmScene';
+import { loadLook } from '../save';
 
 const NOTES = ['Hello, family!', 'Please water the crops', 'I filled a wish!', 'Thank you!', 'Come fishing with me', 'Good night!'];
 
@@ -47,7 +48,7 @@ function ago(at: number, now: number) {
   return `${Math.round(h / 24)} d ago`;
 }
 
-type PanelKind = 'wishes' | 'store' | 'seeds' | 'family' | 'projects';
+type PanelKind = 'wishes' | 'store' | 'seeds' | 'family' | 'projects' | 'settings';
 const DIFF_ORDER: Difficulty[] = ['easy', 'normal', 'tricky'];
 const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', tricky: 'Tricky' };
 
@@ -56,6 +57,9 @@ export class UIScene extends Phaser.Scene {
   private hud!: Phaser.GameObjects.Container;
   private invite: Phaser.GameObjects.Container | null = null;
   private picker: Phaser.GameObjects.Container | null = null;
+  /** The drop-down under the Menu button, while it is open. */
+  private menu: Phaser.GameObjects.Container | null = null;
+  private menuOpen = false;
   private inviteKey = '';
   private panel?: Phaser.GameObjects.Container;
   private panelKind: PanelKind | null = null;
@@ -77,6 +81,7 @@ export class UIScene extends Phaser.Scene {
 
   create() {
     this.panelKind = null;
+    this.menuOpen = false;
     this.buildHud();
     const onChange = () => this.buildHud();
     store.on('change', onChange);
@@ -104,6 +109,7 @@ export class UIScene extends Phaser.Scene {
       this.scale.off('resize', onResize);
     });
     this.events.on('wake', () => {
+      this.menuOpen = false;
       this.buildHud();
       this.buildInvite(true);
     });
@@ -223,13 +229,45 @@ export class UIScene extends Phaser.Scene {
       c.add(hit);
     }
 
-    // Farmer button, top right
-    c.add(
-      button(this, W - m - u(55), m + pillH / 2 + u(2), 'Farmer', () => {
-        this.scene.stop('Farm');
-        this.scene.start('Title');
-      }, { w: 110, size: 15, fill: C.cream, color: hex(C.ink) }),
-    );
+    // Menu button, top right: opens a drop-down with Wishes, Projects, Storehouse, Farmer and Settings
+    const farm = store.map === 'farm';
+    const wishReady = farm && store.anyWishReady();
+    const projReady = farm && canGiveAny(s);
+    const mw = u(108);
+    const mx = W - m - mw;
+    const mb = this.add.graphics();
+    mb.fillStyle(0x000000, 0.18);
+    mb.fillRoundedRect(mx, m + u(3), mw, pillH, pillH / 2);
+    mb.fillStyle(C.cream, 0.97);
+    mb.fillRoundedRect(mx, m, mw, pillH, pillH / 2);
+    if (this.menuOpen) {
+      mb.lineStyle(u(3), C.gold, 1);
+      mb.strokeRoundedRect(mx, m, mw, pillH, pillH / 2);
+    }
+    // Three short lines: the menu picture
+    mb.fillStyle(C.ink, 1);
+    for (let i = 0; i < 3; i++) mb.fillRoundedRect(mx + u(16), m + pillH / 2 - u(9) + i * u(7.5), u(22), u(3.5), u(1.75));
+    const ml = text(this, mx + u(46), m + pillH / 2, 'Menu', 16, hex(C.ink), 700).setOrigin(0, 0.5);
+    c.add([mb, ml]);
+    if (wishReady || projReady) {
+      const b = this.add.graphics();
+      b.fillStyle(C.roof, 1);
+      b.fillCircle(mx + mw - u(4), m + u(4), u(11));
+      c.add([b, text(this, mx + mw - u(4), m + u(4), '!', 12, hex(C.cream), 700)]);
+    }
+    const mhit = this.add.zone(mx + mw / 2, m + pillH / 2, mw + u(8), pillH + u(12)).setInteractive({ useHandCursor: true });
+    mhit.on('pointerup', () => {
+      unlockAudio();
+      sfx.tap();
+      if (this.picker) {
+        this.picker.destroy();
+        this.picker = null;
+      }
+      this.menuOpen = !this.menuOpen;
+      this.buildHud();
+    });
+    c.add(mhit);
+    this.buildMenu(W - m, m + pillH + u(10), wishReady, projReady);
 
     // Hint, under the top row
     const hint = store.map === 'woods' ? woodsHint(store.tool) : hintFor(s);
@@ -266,7 +304,7 @@ export class UIScene extends Phaser.Scene {
 
       // The can sits beside the seed button, or above it when the screen is narrow
       const canW = u(56) + u(13) * 4;
-      const roomy = seedX + r * 2 + u(18) + canW + u(80) < W - m - r * 6 - u(40);
+      const roomy = seedX + r * 2 + u(18) + canW + u(80) < W - m - r * 2 - u(40);
       const canX = roomy ? seedX + r * 2 + u(18) : m + u(8);
       const canY = roomy ? by : by - r - u(64);
       const canOn = store.tool === 'can';
@@ -359,39 +397,116 @@ export class UIScene extends Phaser.Scene {
       }
     }
 
-    // Bottom right: wishes and storehouse (only on the farm: the woods keep the screen clear for fighting)
     const storeX = W - m - r - u(4);
-    const farm = store.map === 'farm';
-    if (farm) {
-      const total = ITEM_IDS.reduce((t, id) => t + s.store[id], 0);
-      c.add(this.roundButton(storeX, by, r, 'Storehouse', (g) => {
-        drawCrate(g, storeX, by + u(2), r * 1.3);
-        return [];
-      }, () => this.open('store'), total ? String(total) : undefined));
 
-      const wishX = storeX - r * 2 - u(16);
-      const board = PROPS.find((p) => p.kind === 'board')!;
-      c.add(this.roundButton(wishX, by, r, 'Wishes', () => {
-        const g = this.add.graphics();
-        drawProp(g, board);
-        const sc = (r * 1.25) / 48;
-        g.setScale(sc).setPosition(wishX - 24 * sc, by - 26 * sc);
-        return [g];
-      }, () => this.open('wishes'), store.anyWishReady() ? '!' : undefined));
-
-      const projX = wishX - r * 2 - u(16);
-      c.add(this.roundButton(projX, by, r, 'Projects', (g) => {
-        drawProjectIcon(g, projX, by, r);
-        return [];
-      }, () => this.open('projects'), canGiveAny(s) ? '!' : undefined));
-    }
-
-    // Emoji button above the storehouse (in the corner in the woods): show a feeling over your farmer's head
-    const emoY = farm ? by - r * 2 - u(30) : by;
+    // Emoji button in the bottom right corner: show a feeling over your farmer's head
+    const emoY = by;
     c.add(this.roundButton(storeX, emoY, r * 0.82, 'Say hi', () => {
       const t = this.add.text(storeX, emoY, '😀', { fontFamily: FONT, fontSize: `${Math.round(r * 0.95)}px`, resolution: 2 }).setOrigin(0.5);
       return [t];
     }, () => this.togglePicker(storeX, emoY - r * 0.82 - u(10)), undefined, !!this.picker));
+  }
+
+  /** The drop-down under the Menu button. Big rows with a picture each; a tap outside closes it. */
+  private buildMenu(right: number, top: number, wishReady: boolean, projReady: boolean) {
+    this.menu?.destroy();
+    this.menu = null;
+    if (!this.menuOpen) return;
+    const W = this.scale.width;
+    const H = this.scale.height;
+    const c = this.add.container(0, 0).setDepth(50);
+    this.menu = c;
+    // A tap anywhere else closes the menu (and does not walk the farmer there)
+    const back = this.add.zone(W / 2, H / 2, W, H).setInteractive();
+    back.on('pointerup', () => this.closeMenu());
+    c.add(back);
+
+    type Row = { label: string; badge?: string; icon: (g: Phaser.GameObjects.Graphics, x: number, y: number, r: number) => Phaser.GameObjects.GameObject[]; go: () => void };
+    const s = store.s;
+    const rows: Row[] = [];
+    // The woods keep the screen clear for fighting: farm jobs stay on the farm
+    if (store.map === 'farm') {
+      const board = PROPS.find((p) => p.kind === 'board')!;
+      const total = ITEM_IDS.reduce((t, id) => t + s.store[id], 0);
+      rows.push(
+        {
+          label: 'Wishes',
+          badge: wishReady ? '!' : undefined,
+          icon: (_g, x, y, r) => {
+            const g = this.add.graphics();
+            drawProp(g, board);
+            const sc = (r * 1.25) / 48;
+            g.setScale(sc).setPosition(x - 24 * sc, y - 26 * sc);
+            return [g];
+          },
+          go: () => this.open('wishes'),
+        },
+        { label: 'Projects', badge: projReady ? '!' : undefined, icon: (g, x, y, r) => (drawProjectIcon(g, x, y, r), []), go: () => this.openProjects() },
+        { label: 'Storehouse', badge: total ? String(total) : undefined, icon: (g, x, y, r) => (drawCrate(g, x, y + u(1), r * 1.3), []), go: () => this.open('store') },
+      );
+    }
+    rows.push(
+      {
+        label: 'Farmer',
+        icon: (_g, x, y, r) => {
+          const look = loadLook();
+          const sp = new CritterSprite(this, x, y + r * 0.8, CRITTERS[look.critter] ?? CRITTERS[0], SCARVES[look.scarf] ?? SCARVES[0], r * 1.9);
+          return [sp.g];
+        },
+        go: () => {
+          this.scene.stop('Farm');
+          this.scene.start('Title');
+        },
+      },
+      { label: 'Settings', icon: (g, x, y, r) => (drawGear(g, x, y, r), []), go: () => this.open('settings') },
+    );
+
+    const rowH = u(58);
+    const pad = u(8);
+    const w = Math.min(u(230), W - u(24));
+    const h = rows.length * rowH + pad * 2;
+    const x0 = right - w;
+    const y0 = top;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.2);
+    g.fillRoundedRect(x0, y0 + u(4), w, h, u(18));
+    g.fillStyle(C.cream, 1);
+    g.fillRoundedRect(x0, y0, w, h, u(18));
+    const card = this.add.zone(x0 + w / 2, y0 + h / 2, w, h).setInteractive();
+    c.add([g, card]);
+    rows.forEach((row, i) => {
+      const y = y0 + pad + i * rowH + rowH / 2;
+      if (i > 0) {
+        g.fillStyle(0xe6dcc6, 1);
+        g.fillRect(x0 + u(14), y - rowH / 2, w - u(28), u(1.5));
+      }
+      const ix = x0 + u(34);
+      const ir = u(17);
+      const ig = this.add.graphics();
+      c.add(ig);
+      c.add(row.icon(ig, ix, y, ir));
+      c.add(text(this, x0 + u(66), y, row.label, 18, hex(C.ink), 700).setOrigin(0, 0.5));
+      if (row.badge) {
+        const b = this.add.graphics();
+        b.fillStyle(C.roof, 1);
+        b.fillCircle(x0 + w - u(26), y, u(12));
+        c.add([b, text(this, x0 + w - u(26), y, row.badge, 12, hex(C.cream), 700)]);
+      }
+      const hit = this.add.zone(x0 + w / 2, y, w, rowH).setInteractive({ useHandCursor: true });
+      hit.on('pointerup', () => {
+        unlockAudio();
+        sfx.tap();
+        this.closeMenu();
+        row.go();
+      });
+      c.add(hit);
+    });
+  }
+
+  private closeMenu() {
+    if (!this.menuOpen) return;
+    this.menuOpen = false;
+    this.buildHud();
   }
 
   /** A small pop-up of emojis above the emoji button. Tap one to show it to the family. */
@@ -507,6 +622,7 @@ export class UIScene extends Phaser.Scene {
 
   private open(kind: PanelKind) {
     if (this.picker) this.closePicker();
+    this.closeMenu();
     this.panel?.destroy();
     this.panelKind = kind;
     const W = this.scale.width;
@@ -517,7 +633,7 @@ export class UIScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
     const pw = Math.min(W - u(24), u(560));
-    const ph = Math.min(H - u(24), u(kind === 'store' ? 576 : kind === 'family' || kind === 'projects' ? 560 : 440));
+    const ph = Math.min(H - u(24), u(kind === 'store' ? 520 : kind === 'family' || kind === 'projects' ? 560 : kind === 'settings' ? 380 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
     const card = this.add.graphics();
@@ -537,6 +653,55 @@ export class UIScene extends Phaser.Scene {
     if (kind === 'seeds') this.fillSeeds(c, area);
     if (kind === 'family') this.fillFamily(c, area);
     if (kind === 'projects') this.fillProjects(c, area);
+    if (kind === 'settings') this.fillSettings(c, area);
+  }
+
+  /** Settings for this device: sound, how the farmer walks, and how hard the games are. */
+  private fillSettings(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
+    const rows: { label: string; value: string; pick: () => void }[] = [
+      {
+        label: 'Sound',
+        value: settings.sound ? 'On' : 'Off',
+        pick: () => {
+          settings.sound = !settings.sound;
+          saveSettings(settings);
+        },
+      },
+      {
+        label: 'Walk',
+        value: settings.walk === 'stick' ? 'Joystick' : 'Tap a spot',
+        pick: () => {
+          settings.walk = settings.walk === 'stick' ? 'tap' : 'stick';
+          saveSettings(settings);
+        },
+      },
+      {
+        label: 'Games',
+        value: DIFF_NAME[settings.difficulty],
+        pick: () => {
+          settings.difficulty = DIFF_ORDER[(DIFF_ORDER.indexOf(settings.difficulty) + 1) % DIFF_ORDER.length];
+          saveSettings(settings);
+        },
+      },
+    ];
+    const rowH = Math.min(u(84), (a.h - u(50)) / rows.length);
+    const bw = Math.min(170, (a.w / DPR) * 0.5);
+    rows.forEach((row, i) => {
+      const y = a.y + i * rowH;
+      const bg = this.add.graphics();
+      bg.fillStyle(0xf4ecd8, 1);
+      bg.fillRoundedRect(a.x, y + u(5), a.w, rowH - u(10), u(16));
+      c.add(bg);
+      c.add(text(this, a.x + u(18), y + rowH / 2, row.label, 18, hex(C.ink), 700).setOrigin(0, 0.5));
+      c.add(
+        button(this, a.x + a.w - u(12) - u(bw / 2), y + rowH / 2, row.value, () => {
+          sfx.tap();
+          row.pick();
+          this.open('settings');
+        }, { w: bw, size: 16, fill: 0xeadfc8, color: hex(C.ink) }),
+      );
+    });
+    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(22), 'Tap a button to change it', 13, hex(0x6b5a45), 600));
   }
 
   private fillWishes(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
@@ -590,7 +755,7 @@ export class UIScene extends Phaser.Scene {
     const s = store.s;
     const cols = a.w / DPR < 380 ? 2 : 3;
     const cw = a.w / cols;
-    const ch = Math.min(u(80), (a.h - u(166)) / Math.ceil(ITEM_IDS.length / cols));
+    const ch = Math.min(u(80), (a.h - u(56)) / Math.ceil(ITEM_IDS.length / cols));
     ITEM_IDS.forEach((id, i) => {
       const x = a.x + (i % cols) * cw;
       const y = a.y + Math.floor(i / cols) * ch;
@@ -604,30 +769,6 @@ export class UIScene extends Phaser.Scene {
     });
     const fy = a.y + a.h - u(28);
     c.add(text(this, a.x + a.w / 2, fy, `${s.wishesDone} wishes filled · ${s.fishCaught} fish caught`, 13, hex(0x6b5a45), 600));
-    const by2 = fy - u(46);
-    const bw = Math.min(170, (a.w / DPR - 12) / 2);
-    c.add(
-      button(this, a.x + a.w / 2 - u(bw / 2 + 6), by2, settings.sound ? 'Sound: on' : 'Sound: off', () => {
-        settings.sound = !settings.sound;
-        saveSettings(settings);
-        this.open('store');
-      }, { w: bw, size: 14, fill: 0xeadfc8, color: hex(C.ink) }),
-    );
-    c.add(
-      button(this, a.x + a.w / 2 + u(bw / 2 + 6), by2, `Games: ${DIFF_NAME[settings.difficulty]}`, () => {
-        settings.difficulty = DIFF_ORDER[(DIFF_ORDER.indexOf(settings.difficulty) + 1) % DIFF_ORDER.length];
-        saveSettings(settings);
-        this.open('store');
-      }, { w: bw, size: 14, fill: 0xeadfc8, color: hex(C.ink) }),
-    );
-    // How this farmer walks: tap a spot, or drag the joystick circle (keys work either way)
-    c.add(
-      button(this, a.x + a.w / 2, by2 - u(56), settings.walk === 'stick' ? 'Walk: joystick' : 'Walk: tap a spot', () => {
-        settings.walk = settings.walk === 'stick' ? 'tap' : 'stick';
-        saveSettings(settings);
-        this.open('store');
-      }, { w: bw * 2 + 12, size: 14, fill: 0xeadfc8, color: hex(C.ink) }),
-    );
   }
 
   private fillSeeds(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
@@ -854,6 +995,7 @@ export class UIScene extends Phaser.Scene {
 function titleFor(k: PanelKind) {
   if (k === 'family') return store.code ? `Family farm · ${store.code}` : 'Family';
   if (k === 'projects') return 'Family projects';
+  if (k === 'settings') return 'Settings';
   return k === 'wishes' ? 'Wish board' : k === 'store' ? 'Family storehouse' : 'Choose seeds';
 }
 
@@ -870,7 +1012,7 @@ function hintFor(s: FarmState) {
   const plots = Object.values(s.plots);
   if (plots.some((p) => p.crop && p.stage === 2))
     return store.tool === 'scythe' ? 'Walk over the sparkling crops to harvest them' : 'Crops are ripe: hold the scythe and walk over them';
-  if (s.wishes.some((w) => canFill(s, w))) return 'A wish is ready: tap Wishes to give it';
+  if (s.wishes.some((w) => canFill(s, w))) return 'A wish is ready: tap Menu, then Wishes';
   const thirsty = plots.some((p) => p.crop && p.stage < 2 && p.wateredAt == null);
   if (thirsty && s.water === 0) return 'Your can is empty: walk to the well to fill it';
   if (thirsty && store.tool !== 'can') return 'Crops need water: tap the watering can';
@@ -898,4 +1040,17 @@ function drawProjectIcon(g: Phaser.GameObjects.Graphics, x: number, y: number, r
   g.fillRoundedRect(x - 3 * s, y - 16 * s, 6 * s, 22 * s, 2 * s);
   g.fillStyle(0x8f9aa3, 1);
   g.fillRoundedRect(x - 12 * s, y - 20 * s, 24 * s, 9 * s, 2 * s);
+}
+
+/** A little cog, for the Settings row. */
+function drawGear(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number) {
+  const s = r / 17;
+  g.fillStyle(0x8f9aa3, 1);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    g.fillCircle(x + Math.cos(a) * 12 * s, y + Math.sin(a) * 12 * s, 4 * s);
+  }
+  g.fillCircle(x, y, 12 * s);
+  g.fillStyle(C.cream, 1);
+  g.fillCircle(x, y, 5 * s);
 }
