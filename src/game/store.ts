@@ -1,28 +1,69 @@
 import Phaser from 'phaser';
-import { CROP_DEFS, CropKind, ItemId, itemName, SEED_ORDER } from './items';
-import { canFill, FarmState, freshFarm, growAll, newWish, normalise, Plot, plotKey, WATER_MAX } from './state';
+import { CROP_DEFS, CropKind, ItemId, itemName, SEED_ORDER, ITEM_NAMES } from './items';
+import {
+  addItemOn,
+  FarmState,
+  fillWishOn,
+  freshFarm,
+  growAll,
+  harvestOn,
+  normalise,
+  plantOn,
+  Plot,
+  plotKey,
+  sharedOf,
+  WATER_MAX,
+  waterOn,
+} from './state';
 import { STORAGE } from '../config';
 import { VILLAGERS } from './villagers';
+import { Remote, FeedItem, Member, Me } from '../net/remote';
 
 /**
  * The one place that changes the farm. Scenes call these actions and listen for
- * 'change'. Phase 1 saves on this device; Phase 2 swaps the save for the online farm.
+ * 'change'. On a family farm every action also runs on the shared copy in Firebase,
+ * and changes made by family members flow back in through 'change'.
  */
 export type ActResult = { ok: boolean; msg: string; kind?: 'plant' | 'water' | 'harvest' | 'info' | 'empty' };
 
+type Op = (s: FarmState, now: number) => unknown;
+
 class Store extends Phaser.Events.EventEmitter {
   s: FarmState;
+  remote: Remote | null = null;
+  /** True once the shared farm has arrived from Firebase at least once. */
+  synced = false;
+  online = false;
+  feed: FeedItem[] = [];
+  members: Member[] = [];
   private saveTimer = 0;
+  private pendingHarvest: Partial<Record<ItemId, number>> = {};
+  private harvestTimer = 0;
 
   constructor() {
     super();
-    this.s = this.load();
+    this.s = this.loadLocal(STORAGE.farm);
     growAll(this.s);
   }
 
-  private load(): FarmState {
+  /** This device's clock, corrected to the server's on a family farm. */
+  now() {
+    return Date.now() + (this.remote?.offset ?? 0);
+  }
+
+  get code() {
+    return this.remote?.code ?? null;
+  }
+
+  // ---------- Saving ----------
+
+  private cacheKey() {
+    return this.remote ? `${STORAGE.farm}.${this.remote.code}` : STORAGE.farm;
+  }
+
+  private loadLocal(key: string): FarmState {
     try {
-      const raw = localStorage.getItem(STORAGE.farm);
+      const raw = localStorage.getItem(key);
       if (raw) return normalise(JSON.parse(raw)) ?? freshFarm();
     } catch {
       /* fall through to a fresh farm */
@@ -36,17 +77,115 @@ class Store extends Phaser.Events.EventEmitter {
     this.saveTimer = window.setTimeout(() => this.save(), 400);
   }
 
+  /** Save on this device (on a family farm this is a copy for opening quickly and playing offline). */
   save() {
     try {
-      localStorage.setItem(STORAGE.farm, JSON.stringify(this.s));
+      localStorage.setItem(this.cacheKey(), JSON.stringify(this.s));
     } catch {
       /* storage blocked: progress lasts for this visit only */
     }
   }
 
-  /** Call regularly: moves crops on by the clock. */
+  // ---------- Family farm ----------
+
+  /** Join a family farm and keep this device in step with it. */
+  async goOnline(code: string, me: Me) {
+    this.goLocal(false);
+    const remote = await Remote.open(code);
+    this.remote = remote;
+    this.synced = false;
+    const personal = { seed: this.s.seed, water: this.s.water };
+    this.s = { ...this.loadLocal(this.cacheKey()), ...personal };
+    growAll(this.s, this.now());
+    this.changed();
+    remote.setMe(me);
+    remote.listen({
+      farm: (raw) => {
+        if (this.remote !== remote) return;
+        const shared = normalise(raw);
+        if (!shared) return;
+        this.s = { ...shared, seed: this.s.seed, water: this.s.water };
+        growAll(this.s, this.now());
+        this.synced = true;
+        this.changed();
+      },
+      feed: (items) => {
+        this.feed = items;
+        this.emit('feed', items);
+      },
+      members: (m) => {
+        this.members = m;
+        this.emit('feed', this.feed);
+      },
+      connection: (on) => {
+        this.online = on;
+        this.emit('connection', on);
+      },
+    });
+  }
+
+  /** Stop syncing and go back to this device's own farm. */
+  goLocal(reload = true) {
+    if (this.remote) {
+      this.flushHarvestNote();
+      void this.remote.leave();
+    }
+    this.remote = null;
+    this.synced = false;
+    this.online = false;
+    this.feed = [];
+    this.members = [];
+    if (reload) {
+      this.s = this.loadLocal(STORAGE.farm);
+      growAll(this.s);
+      this.changed();
+    }
+  }
+
+  setMe(me: Me) {
+    this.remote?.setMe(me);
+  }
+
+  /** The farm to upload when someone starts a new family farm: this device's progress. */
+  sharedSnapshot() {
+    return sharedOf(this.s);
+  }
+
+  /** Leave a note on the family noticeboard. */
+  note(text: string) {
+    this.remote?.post(text, 'note');
+  }
+
+  /**
+   * Run an action here straight away, and on the shared farm too. If a family member
+   * changed the same thing a moment earlier, Firebase re-runs it on their version.
+   */
+  private apply(op: Op) {
+    const now = this.now();
+    growAll(this.s, now);
+    op(this.s, now);
+    this.changed();
+    if (this.remote) {
+      void this.remote
+        .transact((cur) => {
+          const s = normalise(cur);
+          if (!s) return;
+          growAll(s, now);
+          op(s, now);
+          for (const k of Object.keys(cur)) delete cur[k];
+          Object.assign(cur, sharedOf(s));
+        })
+        .catch(() => {
+          /* offline or refused: the next update from Firebase puts the farm right */
+        });
+    }
+  }
+
+  // ---------- Actions ----------
+
+  /** Call regularly: moves crops on by the clock (on this device's copy). */
   tick() {
-    if (growAll(this.s)) this.changed();
+    if (growAll(this.s, this.now())) this.changed();
   }
 
   plot(x: number, y: number): Plot | undefined {
@@ -57,29 +196,23 @@ class Store extends Phaser.Events.EventEmitter {
   usePlot(x: number, y: number): ActResult {
     const p = this.plot(x, y);
     if (!p) return { ok: false, msg: '' };
-    growAll(this.s);
+    growAll(this.s, this.now());
     if (!p.crop) {
-      p.crop = this.s.seed;
-      p.stage = 0;
-      p.wateredAt = null;
-      this.changed();
-      return { ok: true, kind: 'plant', msg: `Planted ${CROP_DEFS[p.crop].name.toLowerCase()}` };
+      const crop = this.s.seed;
+      this.apply((s) => plantOn(s, x, y, crop));
+      return { ok: true, kind: 'plant', msg: `Planted ${CROP_DEFS[crop].name.toLowerCase()}` };
     }
     if (p.stage === 2) {
-      const def = CROP_DEFS[p.crop];
-      this.s.store[p.crop] += def.yield;
-      const msg = `+${def.yield} ${itemName(p.crop, def.yield)}`;
-      p.crop = null;
-      p.stage = 0;
-      p.wateredAt = null;
-      this.changed();
-      return { ok: true, kind: 'harvest', msg };
+      const crop = p.crop;
+      const n = CROP_DEFS[crop].yield;
+      this.apply((s) => harvestOn(s, x, y));
+      this.noteHarvest(crop, n);
+      return { ok: true, kind: 'harvest', msg: `+${n} ${itemName(crop, n)}` };
     }
     if (p.wateredAt == null) {
       if (this.s.water <= 0) return { ok: false, kind: 'empty', msg: 'The can is empty. Fill it at the well!' };
       this.s.water -= 1;
-      p.wateredAt = Date.now();
-      this.changed();
+      this.apply((s, now) => waterOn(s, x, y, now));
       return { ok: true, kind: 'water', msg: 'Watered' };
     }
     return { ok: false, kind: 'info', msg: 'Growing…' };
@@ -103,33 +236,42 @@ class Store extends Phaser.Events.EventEmitter {
   }
 
   addItem(id: ItemId, n: number) {
-    this.s.store[id] += n;
-    if (id === 'fish' || id === 'goldfish') this.s.fishCaught += n;
-    this.changed();
+    this.apply((s) => addItemOn(s, id, n));
+    if (id === 'goldfish') this.remote?.post('caught a golden fish!');
   }
 
   /** Give a villager what they asked for. Returns their thank-you line, or null if not enough yet. */
   fillWish(id: string): { hearts: number; thanks: string } | null {
-    const i = this.s.wishes.findIndex((w) => w.id === id);
-    const w = this.s.wishes[i];
-    if (!w || !canFill(this.s, w)) return null;
-    for (const [item, n] of Object.entries(w.need)) this.s.store[item as ItemId] -= n ?? 0;
-    this.s.hearts += w.hearts;
-    this.s.wishesDone += 1;
-    this.s.wishes.splice(i, 1);
-    this.s.wishes.splice(i, 0, newWish(this.s));
-    this.changed();
-    return { hearts: w.hearts, thanks: VILLAGERS[w.villager].thanks };
+    const w = this.s.wishes.find((x) => x.id === id);
+    if (!w) return null;
+    let filled = false;
+    this.apply((s, now) => {
+      const r = fillWishOn(s, id, now);
+      if (s === this.s) filled = !!r;
+    });
+    if (!filled) return null;
+    const v = VILLAGERS[w.villager];
+    this.remote?.post(`filled ${v.name}'s wish (+${w.hearts} ♥)`);
+    return { hearts: w.hearts, thanks: v.thanks };
   }
 
   anyWishReady() {
-    return this.s.wishes.some((w) => canFill(this.s, w));
+    return this.s.wishes.some((w) => Object.entries(w.need).every(([k, n]) => this.s.store[k as ItemId] >= (n ?? 0)));
   }
 
-  /** Start the farm over on this device. */
-  reset() {
-    this.s = freshFarm();
-    this.changed();
+  /** Harvests are gathered into one noticeboard line, sent after a short pause. */
+  private noteHarvest(crop: ItemId, n: number) {
+    if (!this.remote) return;
+    this.pendingHarvest[crop] = (this.pendingHarvest[crop] ?? 0) + n;
+    window.clearTimeout(this.harvestTimer);
+    this.harvestTimer = window.setTimeout(() => this.flushHarvestNote(), 15000);
+  }
+
+  flushHarvestNote() {
+    window.clearTimeout(this.harvestTimer);
+    const parts = Object.entries(this.pendingHarvest).map(([id, n]) => `${n} ${n === 1 ? ITEM_NAMES[id as ItemId].one : ITEM_NAMES[id as ItemId].many}`);
+    this.pendingHarvest = {};
+    if (parts.length && this.remote) this.remote.post(`harvested ${parts.join(', ')}`);
   }
 }
 
@@ -137,5 +279,8 @@ export const store = new Store();
 
 // Save when the app is hidden or closed, so nothing is lost on a phone.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') store.save();
+  if (document.visibilityState === 'hidden') {
+    store.save();
+    store.flushHarvestNote();
+  }
 });

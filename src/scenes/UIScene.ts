@@ -12,8 +12,38 @@ import { drawProp } from '../art/world';
 import { PROPS } from '../world/map';
 import { settings, saveSettings } from '../settings';
 import { sfx, unlockAudio } from '../sfx';
+import { STORAGE } from '../config';
+import { CRITTERS, SCARVES } from '../art/characters';
+import type { FeedItem } from '../net/remote';
 
-type PanelKind = 'wishes' | 'store' | 'seeds';
+const NOTES = ['Hello, family!', 'Please water the crops', 'I filled a wish!', 'Thank you!', 'Come fishing with me', 'Good night!'];
+
+function feedSeen() {
+  try {
+    return Number(localStorage.getItem(STORAGE.feedSeen)) || 0;
+  } catch {
+    return 0;
+  }
+}
+function markFeedSeen(t: number) {
+  try {
+    localStorage.setItem(STORAGE.feedSeen, String(t));
+  } catch {
+    /* ignore */
+  }
+}
+
+function ago(at: number, now: number) {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  return `${Math.round(h / 24)} d ago`;
+}
+
+type PanelKind = 'wishes' | 'store' | 'seeds' | 'family';
 
 /** Screen-space overlay: hearts, seeds, watering can, storehouse, wishes and hints. */
 export class UIScene extends Phaser.Scene {
@@ -41,6 +71,12 @@ export class UIScene extends Phaser.Scene {
     this.buildHud();
     const onChange = () => this.buildHud();
     store.on('change', onChange);
+    const onFeed = () => {
+      this.buildHud();
+      if (this.panelKind === 'family') this.open('family');
+    };
+    store.on('feed', onFeed);
+    store.on('connection', onChange);
     const onResize = () => {
       this.buildHud();
       if (this.panelKind) this.open(this.panelKind);
@@ -48,6 +84,8 @@ export class UIScene extends Phaser.Scene {
     this.scale.on('resize', onResize);
     this.events.once('shutdown', () => {
       store.off('change', onChange);
+      store.off('feed', onFeed);
+      store.off('connection', onChange);
       this.scale.off('resize', onResize);
     });
     this.events.on('wake', () => this.buildHud());
@@ -74,6 +112,34 @@ export class UIScene extends Phaser.Scene {
     drawHeart(pill, m + u(24), m + pillH / 2, u(26));
     heartsText.setPosition(m + u(42), m + pillH / 2);
     c.add([pill, heartsText]);
+
+    // Family pill: who is connected, and new notes on the noticeboard
+    if (store.remote) {
+      const fx = m + pillW + u(8);
+      const label = text(this, 0, 0, 'Family', 16, hex(C.ink), 700).setOrigin(0, 0.5);
+      const fw = u(34) + label.width + u(16);
+      const fp = this.add.graphics();
+      fp.fillStyle(C.cream, 0.95);
+      fp.fillRoundedRect(fx, m, fw, pillH, pillH / 2);
+      fp.fillStyle(store.online ? 0x3f9a4a : 0xb7ab94, 1);
+      fp.fillCircle(fx + u(20), m + pillH / 2, u(6));
+      label.setPosition(fx + u(32), m + pillH / 2);
+      c.add([fp, label]);
+      const fresh = this.newNotes();
+      if (fresh) {
+        const b = this.add.graphics();
+        b.fillStyle(C.roof, 1);
+        b.fillCircle(fx + fw - u(4), m + u(4), u(11));
+        c.add([b, text(this, fx + fw - u(4), m + u(4), String(Math.min(fresh, 9)), 12, hex(C.cream), 700)]);
+      }
+      const hit = this.add.zone(fx + fw / 2, m + pillH / 2, fw, pillH + u(8)).setInteractive({ useHandCursor: true });
+      hit.on('pointerup', () => {
+        unlockAudio();
+        sfx.tap();
+        this.open('family');
+      });
+      c.add(hit);
+    }
 
     // Farmer button, top right
     c.add(
@@ -209,7 +275,7 @@ export class UIScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
     const pw = Math.min(W - u(24), u(560));
-    const ph = Math.min(H - u(24), u(kind === 'store' ? 420 : 440));
+    const ph = Math.min(H - u(24), u(kind === 'store' ? 420 : kind === 'family' ? 560 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
     const card = this.add.graphics();
@@ -227,6 +293,7 @@ export class UIScene extends Phaser.Scene {
     if (kind === 'wishes') this.fillWishes(c, area);
     if (kind === 'store') this.fillStore(c, area);
     if (kind === 'seeds') this.fillSeeds(c, area);
+    if (kind === 'family') this.fillFamily(c, area);
   }
 
   private fillWishes(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
@@ -337,6 +404,82 @@ export class UIScene extends Phaser.Scene {
     c.add(text(this, a.x + a.w / 2, a.y + a.h - u(12), 'Seeds are free. Tap the soil to plant, then water twice.', 13, hex(0x6b5a45), 600));
   }
 
+  private newNotes() {
+    const seen = feedSeen();
+    const me = store.remote?.uid;
+    return store.feed.filter((f) => f.at > seen && f.uid !== me).length;
+  }
+
+  private fillFamily(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
+    const now = store.now();
+    const seen = feedSeen();
+    markFeedSeen(now);
+    this.time.delayedCall(10, () => this.buildHud());
+
+    // Who plays here
+    const members = [...store.members].sort((x, y) => Number(y.online) - Number(x.online) || y.lastSeen - x.lastSeen).slice(0, 6);
+    const cols = Math.max(1, Math.min(members.length, Math.floor(a.w / u(96))));
+    const mw = a.w / Math.max(cols, 1);
+    const mh = u(86);
+    members.slice(0, cols).forEach((mb, i) => {
+      const cx = a.x + mw * i + mw / 2;
+      const sprite = new CritterSprite(this, cx, a.y + u(50), CRITTERS[mb.critter] ?? CRITTERS[0], SCARVES[mb.scarf] ?? SCARVES[0], u(52));
+      c.add(sprite.g);
+      c.add(text(this, cx, a.y + u(60), mb.name, 13, hex(C.ink), 700));
+      c.add(text(this, cx, a.y + u(76), mb.online ? 'on the farm now' : ago(mb.lastSeen, now), 11, mb.online ? '#2e7d32' : '#7a6a52', 600));
+    });
+
+    // Quick notes
+    const notesH = u(110);
+    const ny = a.y + a.h - notesH;
+    c.add(text(this, a.x + u(4), ny + u(6), 'Send a note', 14, hex(0x6b5a45), 700).setOrigin(0, 0.5));
+    const perRow = a.w / DPR < 420 ? 2 : 3;
+    const bw = (a.w - u(8) * (perRow - 1)) / perRow;
+    NOTES.forEach((n, i) => {
+      const col = i % perRow;
+      const row = Math.floor(i / perRow);
+      if (row > 1) return;
+      const b = button(this, a.x + col * (bw + u(8)) + bw / 2, ny + u(40) + row * u(52), n, () => {
+        store.note(n);
+        sfx.wish();
+        this.say('Note sent to the family');
+      }, { w: bw / DPR, size: 13, fill: 0xeadfc8, color: hex(C.ink) });
+      c.add(b);
+    });
+
+    // Noticeboard
+    const fy = a.y + mh + u(6);
+    const fh = ny - fy - u(8);
+    const bg = this.add.graphics();
+    bg.fillStyle(0xf4ecd8, 1);
+    bg.fillRoundedRect(a.x, fy, a.w, fh, u(14));
+    c.add(bg);
+    const rowH = u(30);
+    const rows = Math.max(1, Math.floor((fh - u(12)) / rowH));
+    const items: FeedItem[] = store.feed.slice(0, rows);
+    if (!items.length) c.add(text(this, a.x + a.w / 2, fy + fh / 2, 'Nothing yet. What will you do first?', 14, hex(0x7a6a52), 600));
+    items.forEach((f, i) => {
+      const y = fy + u(8) + i * rowH + rowH / 2;
+      const fresh = f.at > seen && f.uid !== store.remote?.uid;
+      const dot = this.add.graphics();
+      dot.fillStyle(SCARVES[f.scarf] ?? C.roof, 1);
+      dot.fillCircle(a.x + u(16), y, u(6));
+      c.add(dot);
+      const line = f.kind === 'note' ? `${f.who}: “${f.text}”` : `${f.who} ${f.text}`;
+      const t = text(this, a.x + u(30), y, line, 14, hex(C.ink), fresh ? 700 : 500).setOrigin(0, 0.5);
+      const when = text(this, a.x + a.w - u(10), y, ago(f.at, now), 12, hex(0x8a7a62), 600).setOrigin(1, 0.5);
+      const maxW = a.w - u(44) - when.width - u(10);
+      if (t.width > maxW) {
+        let s = line;
+        while (s.length > 4 && t.width > maxW) {
+          s = s.slice(0, -2);
+          t.setText(s + '…');
+        }
+      }
+      c.add([t, when]);
+    });
+  }
+
   /** A short message across the top of the screen. */
   say(msg: string) {
     this.flash?.destroy();
@@ -349,6 +492,7 @@ export class UIScene extends Phaser.Scene {
 }
 
 function titleFor(k: PanelKind) {
+  if (k === 'family') return store.code ? `Family farm · ${store.code}` : 'Family';
   return k === 'wishes' ? 'Wish board' : k === 'store' ? 'Family storehouse' : 'Choose seeds';
 }
 

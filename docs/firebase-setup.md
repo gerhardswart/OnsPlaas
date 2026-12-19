@@ -1,22 +1,40 @@
-# Firebase setup (for Phase 2)
+# Firebase setup (Phase 2: the shared family farm)
 
-Ons Plaas keeps the shared family farm in Firebase, so every phone and computer
-sees the same farm. You only need to do this once, when we reach Phase 2.
-It takes about 5 minutes and is free for a family.
+Ons Plaas keeps the shared family farm in a Firebase **Realtime Database**, so every
+phone and computer sees the same farm. The project `ons-plaas` and its web app already
+exist, and the web config is in `src/net/firebase.ts` (it is public by design; the
+rules below decide who may read and change data). Two console steps remain, once:
 
-1. Go to <https://console.firebase.google.com> and sign in with a Google account.
-2. Click **Create a project** and name it `ons-plaas`. Google Analytics is not needed.
-3. In the project, open **Build → Firestore Database** and click **Create database**.
-   Pick a location close to you and start in **production mode**.
-4. Open **Build → Authentication → Get started** and enable the **Anonymous** sign-in method.
-   (The family invite code is checked by the game; players never type a password.)
-5. Open **Project settings → General → Your apps**, click the **</>** (web) icon,
-   name the app `ons-plaas-web`, and copy the `firebaseConfig` values it shows.
-6. Send those values to Claude in the project thread, or put them in `.env.local`
-   using `.env.example` as the template.
+1. **Turn on anonymous sign-in.** Firebase console → **Build → Authentication** →
+   *Get started* (if shown) → **Sign-in method** → **Anonymous** → Enable → Save.
+   Players never type a password; the 6-letter family code is what keeps a farm private.
+2. **Set the database rules.** Firebase console → **Build → Realtime Database** →
+   **Rules** tab. Replace everything with the contents of
+   [`database.rules.json`](../database.rules.json) and click **Publish**.
 
-The web config values are not secret: Firestore security rules, which Claude adds
-in Phase 2, decide who can read and change the farm.
+What the rules allow:
 
-Free plan limits (Spark): about 50,000 reads and 20,000 writes a day, which is far
-more than one family uses. See <https://firebase.google.com/docs/firestore/quotas>.
+- Only signed-in players (every device signs in anonymously by itself) can read or write.
+- Nobody can list all farms; you must know a farm's code to open it.
+- Noticeboard lines can be added but not changed or deleted.
+- Each player can only change their own name and look.
+
+## Data layout
+
+```
+farms/{CODE}/farm      plots, storehouse, wishes, hearts (shared, changed in transactions)
+farms/{CODE}/feed      noticeboard lines
+farms/{CODE}/members   who plays on this farm and who is on it right now
+```
+
+Each player's chosen seed and watering can are kept on their own device.
+
+## Testing locally
+
+`npx firebase-tools emulators:start` uses `firebase.json` (database on port 9000,
+auth on 9099). Open the game with `?emulator=1` added to the address to use them.
+
+## Free plan
+
+The Spark plan gives 1 GB stored and 10 GB downloaded a month, and 100 devices
+connected at once, far more than one family uses.

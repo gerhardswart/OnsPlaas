@@ -9,10 +9,14 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
-**Phase 1: farming on one device.** Pick a farmer, then plant, water and harvest four crops
-that grow in real time, fill your watering can at the well, fish at the pond, and give
-villagers what they wish for to earn hearts. Progress saves on the device; Phase 2 moves
-the farm online so the whole family shares it.
+**Phase 2: one shared family farm.** The first player taps *Start a new family farm* and
+gets a 6-letter family code; everyone else types that code to join. From then on every
+phone and computer sees the same fields, storehouse, wishes and hearts, crops keep growing
+while nobody plays, and the Family button shows who is on the farm and a noticeboard of
+what everyone did. Phase 1 farming (plant, water, harvest, fish, fill villager wishes)
+works the same, and *Just play on this device* still plays offline.
+
+Firebase setup for the shared farm: see [docs/firebase-setup.md](docs/firebase-setup.md).
 
 How to play: tap a spot to walk there, tap something to use it. On a keyboard, use
 WASD or the arrow keys to walk and Space or E to use what is in front of you.
@@ -59,7 +63,10 @@ src/
   game/              farm state, crops and items, villagers, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, Fishing
   sfx.ts             small synthesised sound effects
-  net/firebase.ts    settings for the online farm (used from Phase 2)
+  net/firebase.ts    Firebase settings and anonymous sign-in
+  net/remote.ts      the shared farm, noticeboard and members in the Realtime Database
+  family.ts          family code helpers;  setup.ts  the start / join screen
 public/              web app manifest, service worker, icons
 docs/                setup guides
+database.rules.json  Realtime Database security rules (paste into the Firebase console)
 ```

@@ -4,6 +4,10 @@ import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { loadLook, saveLook, PlayerLook } from '../save';
 import { button, text, u } from '../ui';
+import { store } from '../game/store';
+import { loadFamily } from '../family';
+import { isOnlineConfigured } from '../net/firebase';
+import { showFamilySetup } from '../setup';
 
 /** Title screen: pick your farmer and scarf colour, then walk onto the farm. */
 export class TitleScene extends Phaser.Scene {
@@ -112,10 +116,24 @@ export class TitleScene extends Phaser.Scene {
     const btnY = Math.min(H - u(compact ? 40 : 70), swY + u(compact ? 64 : 84));
     button(this, W / 2, btnY, 'Start farming', () => {
       saveLook(this.look);
+      const l = loadLook();
+      store.setMe({ name: l.name || 'Farmer', critter: l.critter, scarf: l.scarf });
       this.scene.start('Farm');
     }, { w: Math.min(280, cssW - 48), size: compact ? 19 : 22 });
 
-    text(this, W / 2, H - u(compact ? 10 : 22), 'Phase 1 · farming on this device', 13, hex(0x2f5d3a), 500).setOrigin(0.5, 1);
+    const fam = loadFamily();
+    const where = store.remote ? `Family farm ${store.remote.code}` : fam?.mode === 'online' ? `Family farm ${fam.code} · offline` : 'Playing on this device';
+    const foot = text(this, W / 2, H - u(compact ? 10 : 22), where, 13, hex(0x2f5d3a), 600).setOrigin(0.5, 1);
+    if (isOnlineConfigured()) {
+      const fy = foot.y - foot.height / 2;
+      foot.setText(where + '  ·  change');
+      foot.setInteractive({ useHandCursor: true });
+      // Make the tap area at least 44px tall.
+      const hit = this.add.zone(W / 2, fy, foot.width + u(24), Math.max(foot.height, u(44))).setInteractive({ useHandCursor: true });
+      const open = () => showFamilySetup(() => this.scene.restart());
+      foot.on('pointerup', open);
+      hit.on('pointerup', open);
+    }
 
     this.refresh();
   }
