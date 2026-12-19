@@ -9,6 +9,7 @@ import { KitchenScene } from './scenes/KitchenScene';
 import { RoundupScene } from './scenes/RoundupScene';
 import { FishingScene } from './scenes/FishingScene';
 import { registerServiceWorker } from './pwa';
+import { watchForUpdates } from './update';
 import { store } from './game/store';
 
 async function start() {
@@ -60,6 +61,11 @@ async function start() {
   // lands where it touches even if the page moved under it.
   window.addEventListener('pointerdown', () => game.scale.updateBounds(), { capture: true });
   window.addEventListener('scroll', () => window.scrollTo(0, 0));
+
+  // Pick up new deploys. Only the farm, title and menus are safe to refresh by itself;
+  // any other running scene is a mini-game or adventure that should finish first.
+  const calm = new Set(['Boot', 'Title', 'Farm', 'UI']);
+  watchForUpdates(() => game.scene.getScenes(true).some((s) => !calm.has(s.scene.key)));
 }
 
 start();
