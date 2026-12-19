@@ -46,6 +46,22 @@ export const C = {
   wheat: 0xe8c45a,
   wheatDark: 0xc9a23d,
   shadow: 0x000000,
+  // Die Bos, the woods
+  woodsA: 0x6ea85a,
+  woodsB: 0x69a356,
+  woodsDark: 0x4f8a43,
+  moss: 0x7caf6a,
+  mossDark: 0x5e9650,
+  bush: 0x3f8a3e,
+  bushLight: 0x5aa64e,
+  rock: 0xa39d90,
+  rockDark: 0x7d776b,
+  rockLight: 0xc4bfb3,
+  cap: 0xd9574a,
+  fire: 0xf28c28,
+  fireLight: 0xffd166,
+  cave: 0x6b6156,
+  caveDark: 0x2e2924,
 } as const;
 
 export const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');

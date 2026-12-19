@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { MapId } from '../world/map';
 import { CROP_DEFS, CropKind, ItemId, itemName, SEED_ORDER, ITEM_NAMES } from './items';
 import {
   addItemOn,
@@ -37,6 +38,9 @@ import { get, onDisconnect, remove, runTransaction, set, update } from 'firebase
 export type ActResult = { ok: boolean; msg: string; kind?: 'plant' | 'water' | 'harvest' | 'info' | 'empty' };
 
 type Op = (s: FarmState, now: number) => unknown;
+/** Which map a family member is on (older copies of the game leave it out: the farm). */
+export const mapOf = (m: Member): MapId => (m.pos?.m === 'woods' ? 'woods' : 'farm');
+
 export type Tool = 'seeds' | 'can' | 'scythe' | null;
 
 /** The emojis a farmer can show: friendly, and short enough for a bubble. */
@@ -174,8 +178,8 @@ class Store extends Phaser.Events.EventEmitter {
     this.remote?.setMe(me);
   }
 
-  private lastPos: { x: number; y: number; t?: string } | null = null;
-  private wantPos: { x: number; y: number; t?: string } | null = null;
+  private lastPos: { x: number; y: number; t?: string; m?: MapId } | null = null;
+  private wantPos: { x: number; y: number; t?: string; m?: MapId } | null = null;
   private posTimer: ReturnType<typeof setTimeout> | undefined;
   private lastPosAt = 0;
 
@@ -188,9 +192,11 @@ class Store extends Phaser.Events.EventEmitter {
     const t = Date.now();
     // What the farmer holds goes along, so the family sees it in their hand too
     const held = this.tool === 'seeds' ? `seeds:${this.s.seed}` : this.tool ?? undefined;
-    const r: { x: number; y: number; t?: string } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
+    const r: { x: number; y: number; t?: string; m?: MapId } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
     if (r && held) r.t = held;
-    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y && r.t === this.lastPos.t : r === this.lastPos;
+    // Which map they are on; left out on the farm, so older copies of the game still understand it
+    if (r && this.map !== 'farm') r.m = this.map;
+    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y && r.t === this.lastPos.t && r.m === this.lastPos.m : r === this.lastPos;
     this.wantPos = r;
     if (same) return;
     if (!force && r && t - this.lastPosAt < 330) {
@@ -219,9 +225,34 @@ class Store extends Phaser.Events.EventEmitter {
   }
 
   /** Family members on the farm right now, other than this player. */
-  othersOnFarm() {
+  /** Family members (not this player) who are walking around right now, on any map. */
+  othersAround() {
     const me = this.remote?.uid;
     return this.members.filter((m) => m.online && m.pos && m.uid !== me);
+  }
+
+  /** Family members on the same map as this player. */
+  othersOnMap(map: MapId = this.map) {
+    return this.othersAround().filter((m) => mapOf(m) === map);
+  }
+
+  /**
+   * The map this player is on. Farm tools stay on the farm: going into the woods puts
+   * the tool away, and coming home picks it up again.
+   */
+  map: MapId = 'farm';
+  private farmTool: Tool = null;
+
+  setMap(map: MapId) {
+    if (this.map === map) return;
+    if (map !== 'farm') {
+      this.farmTool = this.tool;
+      this.tool = null;
+    } else {
+      this.tool = this.farmTool;
+    }
+    this.map = map;
+    this.changed();
   }
 
   /** The farm to upload when someone starts a new family farm: this device's progress. */

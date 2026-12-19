@@ -7,6 +7,9 @@
  *   r river (blocks)     m locked meadow     N animal pen floor
  *   # building footprint (blocks)
  *   b broken bridge (blocks until repaired, later in the game)
+ * In the woods (world/woods.ts) there is also:
+ *   D woods floor        M mossy mushroom hollow floor
+ *   B bush (blocks)      R rock (blocks)
  *
  * Buildings and props sit on top of the ground and are listed in PROPS.
  */
@@ -14,7 +17,10 @@
 export const MAP_W = 30;
 export const MAP_H = 20;
 
-export type Ground = 'T' | '.' | 'f' | 'P' | '=' | 'w' | 'r' | 'm' | 'N' | '#' | 'b';
+export type Ground = 'T' | '.' | 'f' | 'P' | '=' | 'w' | 'r' | 'm' | 'N' | '#' | 'b' | 'D' | 'M' | 'B' | 'R';
+
+/** The maps a farmer can be on. */
+export type MapId = 'farm' | 'woods';
 
 export type PropKind =
   | 'house'
@@ -24,7 +30,11 @@ export type PropKind =
   | 'board'
   | 'bell'
   | 'sign'
-  | 'well';
+  | 'well'
+  | 'post'
+  | 'campfire'
+  | 'stump'
+  | 'cave';
 
 export interface Prop {
   kind: PropKind;
@@ -48,7 +58,11 @@ export const PROPS: Prop[] = [
   { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Harvest Rush', note: 'Ring the bell for Harvest Rush.' },
   { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
+  { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Die Bos', note: 'Follow the path left into the woods.' },
 ];
+
+/** The row of the path that leads off the left of the farm into the woods. */
+export const GATE_ROW = 12;
 
 /** Where the pond is, for drawing it as one rounded shape. */
 export const POND = { x: 19, y: 14, w: 5, h: 4 };
@@ -94,8 +108,8 @@ export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }
   fill(RIVER_X + 1, 0, MAP_W - RIVER_X - 1, MAP_H, 'm');
   g[BRIDGE.y][BRIDGE.x] = 'b';
 
-  // Paths
-  fill(1, 12, RIVER_X - 1, 1, '=');
+  // Paths (the main path runs off the left edge into the woods)
+  fill(0, GATE_ROW, RIVER_X, 1, '=');
   fill(12, 3, 1, 9, '=');
   fill(17, 6, 1, 6, '=');
   fill(10, 3, 1, 1, '=');
@@ -130,7 +144,7 @@ export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }
   return g;
 }
 
-const SOLID = new Set<Ground>(['T', 'w', 'r', '#', 'b']);
+const SOLID = new Set<Ground>(['T', 'w', 'r', '#', 'b', 'B', 'R']);
 
 export function isSolid(g: Ground[][], tx: number, ty: number) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;

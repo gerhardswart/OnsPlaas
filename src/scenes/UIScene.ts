@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { C, hex } from '../art/palette';
 import { button, text, u } from '../ui';
 import { DPR, FONT } from '../config';
-import { store, EMOTES } from '../game/store';
+import { store, EMOTES, mapOf } from '../game/store';
 import { canFill, FarmState, WATER_MAX, stillNeeds, projectReady } from '../game/state';
 import { PROJECTS, ProjectId } from '../game/projects';
 import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER } from '../game/items';
@@ -214,7 +214,7 @@ export class UIScene extends Phaser.Scene {
     );
 
     // Hint, under the top row
-    const hint = hintFor(s);
+    const hint = store.map === 'woods' ? woodsHint() : hintFor(s);
     const narrow = W / DPR < 640;
     const hintY = narrow ? m + pillH + u(20) : m + pillH / 2;
     const ht = text(this, W / 2, hintY, hint, 15, hex(C.ink), 600);
@@ -229,96 +229,99 @@ export class UIScene extends Phaser.Scene {
     // Bottom left: seed button and watering can
     const r = u(34);
     const by = H - m - r - u(14);
-    const seedX = m + r + u(4);
-    // Tap to hold the seed bag; tap again (while holding it) to choose a different seed
-    const seedsOn = store.tool === 'seeds';
-    c.add(this.roundButton(seedX, by, r, `${CROP_DEFS[s.seed].name} seeds`, (g) => {
-      const icon = itemIcon(this, s.seed, seedX, by, r * 1.35);
-      void g;
-      return [icon];
-    }, () => {
-      if (seedsOn) this.open('seeds');
-      else {
-        store.setTool('seeds');
-        this.say('Holding the seed bag: walk over empty soil to plant');
-      }
-    }, undefined, seedsOn));
+    // Farm tools stay on the farm; in the woods these buttons are not shown
+    if (store.map === 'farm') {
+      const seedX = m + r + u(4);
+      // Tap to hold the seed bag; tap again (while holding it) to choose a different seed
+      const seedsOn = store.tool === 'seeds';
+      c.add(this.roundButton(seedX, by, r, `${CROP_DEFS[s.seed].name} seeds`, (g) => {
+        const icon = itemIcon(this, s.seed, seedX, by, r * 1.35);
+        void g;
+        return [icon];
+      }, () => {
+        if (seedsOn) this.open('seeds');
+        else {
+          store.setTool('seeds');
+          this.say('Holding the seed bag: walk over empty soil to plant');
+        }
+      }, undefined, seedsOn));
 
-    // The can sits beside the seed button, or above it when the screen is narrow
-    const canW = u(56) + u(13) * 4;
-    const roomy = seedX + r * 2 + u(18) + canW + u(80) < W - m - r * 6 - u(40);
-    const canX = roomy ? seedX + r * 2 + u(18) : m + u(8);
-    const canY = roomy ? by : by - r - u(64);
-    const canOn = store.tool === 'can';
-    const can = this.add.graphics();
-    can.fillStyle(0x000000, 0.18);
-    can.fillRoundedRect(canX - u(8), canY - u(23), canW, u(52), u(16));
-    can.fillStyle(C.cream, 0.97);
-    can.fillRoundedRect(canX - u(8), canY - u(26), canW, u(52), u(16));
-    if (canOn) {
-      can.lineStyle(u(4), C.gold, 1);
-      can.strokeRoundedRect(canX - u(8), canY - u(26), canW, u(52), u(16));
-    }
-    drawCan(can, canX + u(20), canY - u(2), u(40));
-    for (let i = 0; i < WATER_MAX; i++) {
-      const dx = canX + u(48) + (i % 4) * u(13);
-      const dy = canY - u(9) + Math.floor(i / 4) * u(17);
-      if (i < s.water) drawDrop(can, dx, dy, u(14));
-      else {
-        can.fillStyle(0xcfc6b4, 1);
-        can.fillCircle(dx, dy + u(2), u(3.5));
-      }
-    }
-    c.add(can);
-    const canCap = text(this, canX - u(8) + canW / 2, canY + u(36), canOn ? 'Holding' : 'Watering can', 12, hex(C.cream), 700);
-    canCap.setStroke(hex(0x3a2a1a), u(4));
-    c.add(canCap);
-    const canHit = this.add.zone(canX - u(8) + canW / 2, canY, canW + u(8), u(60)).setInteractive({ useHandCursor: true });
-    canHit.on('pointerup', () => {
-      unlockAudio();
-      sfx.tap();
+      // The can sits beside the seed button, or above it when the screen is narrow
+      const canW = u(56) + u(13) * 4;
+      const roomy = seedX + r * 2 + u(18) + canW + u(80) < W - m - r * 6 - u(40);
+      const canX = roomy ? seedX + r * 2 + u(18) : m + u(8);
+      const canY = roomy ? by : by - r - u(64);
+      const canOn = store.tool === 'can';
+      const can = this.add.graphics();
+      can.fillStyle(0x000000, 0.18);
+      can.fillRoundedRect(canX - u(8), canY - u(23), canW, u(52), u(16));
+      can.fillStyle(C.cream, 0.97);
+      can.fillRoundedRect(canX - u(8), canY - u(26), canW, u(52), u(16));
       if (canOn) {
-        store.setTool(null);
-        this.say('Watering can put away');
-        return;
+        can.lineStyle(u(4), C.gold, 1);
+        can.strokeRoundedRect(canX - u(8), canY - u(26), canW, u(52), u(16));
       }
-      store.setTool('can');
-      this.say(s.water > 0 ? 'Holding the can: walk over thirsty crops to water them' : 'The can is empty: tap the well to fill it');
-    });
-    c.add(canHit);
+      drawCan(can, canX + u(20), canY - u(2), u(40));
+      for (let i = 0; i < WATER_MAX; i++) {
+        const dx = canX + u(48) + (i % 4) * u(13);
+        const dy = canY - u(9) + Math.floor(i / 4) * u(17);
+        if (i < s.water) drawDrop(can, dx, dy, u(14));
+        else {
+          can.fillStyle(0xcfc6b4, 1);
+          can.fillCircle(dx, dy + u(2), u(3.5));
+        }
+      }
+      c.add(can);
+      const canCap = text(this, canX - u(8) + canW / 2, canY + u(36), canOn ? 'Holding' : 'Watering can', 12, hex(C.cream), 700);
+      canCap.setStroke(hex(0x3a2a1a), u(4));
+      c.add(canCap);
+      const canHit = this.add.zone(canX - u(8) + canW / 2, canY, canW + u(8), u(60)).setInteractive({ useHandCursor: true });
+      canHit.on('pointerup', () => {
+        unlockAudio();
+        sfx.tap();
+        if (canOn) {
+          store.setTool(null);
+          this.say('Watering can put away');
+          return;
+        }
+        store.setTool('can');
+        this.say(s.water > 0 ? 'Holding the can: walk over thirsty crops to water them' : 'The can is empty: tap the well to fill it');
+      });
+      c.add(canHit);
 
-    // The scythe: beside the can, or above it on a narrow screen
-    const scW = u(64);
-    const scX = roomy ? canX - u(8) + canW + u(12) : m;
-    const scY = roomy ? canY : canY - u(84);
-    const scOn = store.tool === 'scythe';
-    const sc = this.add.graphics();
-    sc.fillStyle(0x000000, 0.18);
-    sc.fillRoundedRect(scX, scY - u(23), scW, u(52), u(16));
-    sc.fillStyle(C.cream, 0.97);
-    sc.fillRoundedRect(scX, scY - u(26), scW, u(52), u(16));
-    if (scOn) {
-      sc.lineStyle(u(4), C.gold, 1);
-      sc.strokeRoundedRect(scX, scY - u(26), scW, u(52), u(16));
-    }
-    drawScythe(sc, scX + scW / 2, scY, u(42));
-    c.add(sc);
-    const scCap = text(this, scX + scW / 2, scY + u(36), scOn ? 'Holding' : 'Scythe', 12, hex(C.cream), 700);
-    scCap.setStroke(hex(0x3a2a1a), u(4));
-    c.add(scCap);
-    const scHit = this.add.zone(scX + scW / 2, scY, scW + u(8), u(60)).setInteractive({ useHandCursor: true });
-    scHit.on('pointerup', () => {
-      unlockAudio();
-      sfx.tap();
+      // The scythe: beside the can, or above it on a narrow screen
+      const scW = u(64);
+      const scX = roomy ? canX - u(8) + canW + u(12) : m;
+      const scY = roomy ? canY : canY - u(84);
+      const scOn = store.tool === 'scythe';
+      const sc = this.add.graphics();
+      sc.fillStyle(0x000000, 0.18);
+      sc.fillRoundedRect(scX, scY - u(23), scW, u(52), u(16));
+      sc.fillStyle(C.cream, 0.97);
+      sc.fillRoundedRect(scX, scY - u(26), scW, u(52), u(16));
       if (scOn) {
-        store.setTool(null);
-        this.say('Scythe put away');
-        return;
+        sc.lineStyle(u(4), C.gold, 1);
+        sc.strokeRoundedRect(scX, scY - u(26), scW, u(52), u(16));
       }
-      store.setTool('scythe');
-      this.say('Holding the scythe: walk over sparkling crops to harvest them');
-    });
-    c.add(scHit);
+      drawScythe(sc, scX + scW / 2, scY, u(42));
+      c.add(sc);
+      const scCap = text(this, scX + scW / 2, scY + u(36), scOn ? 'Holding' : 'Scythe', 12, hex(C.cream), 700);
+      scCap.setStroke(hex(0x3a2a1a), u(4));
+      c.add(scCap);
+      const scHit = this.add.zone(scX + scW / 2, scY, scW + u(8), u(60)).setInteractive({ useHandCursor: true });
+      scHit.on('pointerup', () => {
+        unlockAudio();
+        sfx.tap();
+        if (scOn) {
+          store.setTool(null);
+          this.say('Scythe put away');
+          return;
+        }
+        store.setTool('scythe');
+        this.say('Holding the scythe: walk over sparkling crops to harvest them');
+      });
+      c.add(scHit);
+    }
 
     // Bottom right: wishes and storehouse
     const storeX = W - m - r - u(4);
@@ -645,7 +648,7 @@ export class UIScene extends Phaser.Scene {
       const sprite = new CritterSprite(this, cx, a.y + u(50), CRITTERS[mb.critter] ?? CRITTERS[0], SCARVES[mb.scarf] ?? SCARVES[0], u(52));
       c.add(sprite.g);
       c.add(text(this, cx, a.y + u(60), mb.name, 13, hex(C.ink), 700));
-      c.add(text(this, cx, a.y + u(76), mb.online ? 'on the farm now' : ago(mb.lastSeen, now), 11, mb.online ? '#2e7d32' : '#7a6a52', 600));
+      c.add(text(this, cx, a.y + u(76), mb.online ? (mb.pos && mapOf(mb) === 'woods' ? 'in Die Bos now' : 'on the farm now') : ago(mb.lastSeen, now), 11, mb.online ? '#2e7d32' : '#7a6a52', 600));
     });
 
     // Quick notes
@@ -795,6 +798,12 @@ function titleFor(k: PanelKind) {
   if (k === 'family') return store.code ? `Family farm · ${store.code}` : 'Family';
   if (k === 'projects') return 'Family projects';
   return k === 'wishes' ? 'Wish board' : k === 'store' ? 'Family storehouse' : 'Choose seeds';
+}
+
+/** The hint line in Die Bos, the woods. */
+function woodsHint() {
+  const tips = ['Welcome to Die Bos! Monsters are coming soon', 'Explore Die Bos with your family', 'Follow the path right to go home to the farm'];
+  return tips[Math.floor(Date.now() / 15000) % tips.length];
 }
 
 /** One friendly line telling the player what they could do next. */
