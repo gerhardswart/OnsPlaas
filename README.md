@@ -20,11 +20,13 @@ what each family member is holding, and walking has soft footsteps. The **Say hi
 shows an emoji over your farmer's head for everyone on the farm.
 
 **New: Crop Swap** (ring the bell, where Harvest Rush used to be). A board full of carrots, wheat,
-berries and pumpkins, with flowers and clovers in the way. Swap two pieces next to each other to make a row of three
-or more, and fill the order before the moves run out. Four in a row makes a helper that clears a whole row or column,
-an L or T shape makes one that clears both, and five in a row makes a sun that clears every piece of one kind
-(tap a helper to set it off, or swap it). Every 6 crops cleared puts one in the family storehouse, and filling the order
-adds 2 of each crop in it. Running out of moves is not losing: you keep what you gathered.
+berries and pumpkins, with flowers, clovers and pebbles in the way. Swap two pieces next to each other so that three
+or more of the same touch side by side, in any shape (a row, an L, a square, a zigzag), and fill the order before the
+moves run out. Big groups make special blocks: a group of four makes a row or column blast, five or six makes a bomb
+that clears the pieces around it, and seven or more makes a sun that clears every piece of one kind. A special block
+goes off when a group is cleared right next to it, when it is tapped or swapped, or when another blast hits it.
+Every 10 crops cleared puts one in the family storehouse (up to 4 of each), and filling the order adds 2 of each crop
+in it. Running out of moves is not losing: you keep what you gathered.
 
 **Die Bos, the woods.** Follow the farm path off the left edge to walk into the woods,
 and follow it off the right edge of the woods to go home. You see the family members who are on
