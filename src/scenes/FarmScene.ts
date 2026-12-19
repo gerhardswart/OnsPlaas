@@ -456,7 +456,9 @@ export class FarmScene extends Phaser.Scene {
     const bob = Math.sin(time / 180) * 1.2;
     const hx = this.player.x + side * T * 0.38;
     const hy = this.player.y - T * 0.42 + bob;
-    this.held.setPosition(hx, hy).setScale(side < 0 ? -1 : 1, 1).setDepth(f.y < 0 ? this.player.y - 1 : this.player.y + 1);
+    // The scythe is drawn with its blade to the left, so flip it to point away from the farmer
+    const flip = (side < 0 ? -1 : 1) * (tool === 'scythe' ? -1 : 1);
+    this.held.setPosition(hx, hy).setScale(flip, 1).setDepth(f.y < 0 ? this.player.y - 1 : this.player.y + 1);
   }
 
   /** Plant or water the field tile under the farmer's feet, depending on the tool in hand. */
