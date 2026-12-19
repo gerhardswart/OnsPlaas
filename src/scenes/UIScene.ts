@@ -16,6 +16,8 @@ import { sfx, unlockAudio } from '../sfx';
 import { STORAGE } from '../config';
 import { CRITTERS, SCARVES } from '../art/characters';
 import type { FeedItem } from '../net/remote';
+import { LIVE_NAME, LIVE_SCENE } from '../net/live';
+import type { FarmScene } from './FarmScene';
 
 const NOTES = ['Hello, family!', 'Please water the crops', 'I filled a wish!', 'Thank you!', 'Come fishing with me', 'Good night!'];
 
@@ -51,6 +53,8 @@ const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', 
 /** Screen-space overlay: hearts, seeds, watering can, storehouse, wishes and hints. */
 export class UIScene extends Phaser.Scene {
   private hud!: Phaser.GameObjects.Container;
+  private invite: Phaser.GameObjects.Container | null = null;
+  private inviteKey = '';
   private panel?: Phaser.GameObjects.Container;
   private panelKind: PanelKind | null = null;
   private flash?: Phaser.GameObjects.Text;
@@ -80,8 +84,11 @@ export class UIScene extends Phaser.Scene {
     };
     store.on('feed', onFeed);
     store.on('connection', onChange);
+    const onLive = () => this.buildInvite();
+    store.on('live', onLive);
     const onResize = () => {
       this.buildHud();
+      this.buildInvite(true);
       if (this.panelKind) this.open(this.panelKind);
     };
     this.scale.on('resize', onResize);
@@ -89,9 +96,60 @@ export class UIScene extends Phaser.Scene {
       store.off('change', onChange);
       store.off('feed', onFeed);
       store.off('connection', onChange);
+      store.off('live', onLive);
       this.scale.off('resize', onResize);
     });
-    this.events.on('wake', () => this.buildHud());
+    this.events.on('wake', () => {
+      this.buildHud();
+      this.buildInvite(true);
+    });
+    this.buildInvite(true);
+  }
+
+  // ---------- Invite to a game together ----------
+
+  /** "Ouma wants to play Harvest Rush together [Join]", while someone else's lobby is open. */
+  private buildInvite(force = false) {
+    const l = store.live;
+    const uid = store.remote?.uid;
+    const show = !!l && !!uid && l.phase === 'lobby' && l.host !== uid && !l.players[uid];
+    const key = show ? `${l!.id}|${l!.game}|${this.scale.width}x${this.scale.height}` : '';
+    if (key === this.inviteKey && !force) return;
+    this.inviteKey = key;
+    this.invite?.destroy();
+    this.invite = null;
+    if (!show || !l) return;
+    const W = this.scale.width;
+    const narrow = W / DPR < 640;
+    const y = narrow ? u(132) : u(96);
+    const c = this.add.container(0, 0).setDepth(30);
+    this.invite = c;
+    const msg = text(this, 0, 0, `${l.hostName} wants to play ${LIVE_NAME[l.game]} together`, 15, hex(C.ink), 700).setOrigin(0, 0.5);
+    msg.setWordWrapWidth(Math.min(W - u(170), u(420)), true);
+    const bw = u(96);
+    const w = msg.width + bw + u(36);
+    const h = Math.max(u(58), msg.height + u(20));
+    const x0 = W / 2 - w / 2;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.18);
+    g.fillRoundedRect(x0, y - h / 2 + u(4), w, h, u(18));
+    g.fillStyle(0xe3f4dc, 0.98);
+    g.fillRoundedRect(x0, y - h / 2, w, h, u(18));
+    g.lineStyle(u(3), 0x3f9a4a, 1);
+    g.strokeRoundedRect(x0, y - h / 2, w, h, u(18));
+    msg.setPosition(x0 + u(14), y);
+    const join = button(this, x0 + w - u(12) - bw / 2, y, 'Join', () => {
+      unlockAudio();
+      sfx.tap();
+      const live = store.live;
+      if (!live || live.phase !== 'lobby') return this.buildInvite(true);
+      if (this.panelKind) this.close();
+      const farm = this.scene.get('Farm') as FarmScene;
+      farm.goMini(LIVE_SCENE[live.game] as Parameters<FarmScene['goMini']>[0], { join: true });
+    }, { w: 96, size: 18, fill: 0x3f9a4a });
+    c.add([g, msg, join]);
+    this.tweens.add({ targets: c, alpha: { from: 0, to: 1 }, duration: 300 });
+    if (!force) sfx.wish();
   }
 
   // ---------- HUD ----------

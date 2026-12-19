@@ -6,8 +6,9 @@ import { drawChicken, drawSheep } from '../art/world';
 import { loadLook } from '../save';
 import { settings, Difficulty } from '../settings';
 import { sfx, unlockAudio } from '../sfx';
-import { topBar, introCard, rewardCard, leave, restartOnResize } from './mini';
+import { topBar, introCard, rewardCard, leave, restartOnResize, Together, togetherResult } from './mini';
 import { store } from '../game/store';
+import { LiveState, playerOrder } from '../net/live';
 
 const LEVELS: Record<Difficulty, { chickens: number; sheep: number; gate: number; speed: number; jitter: number; home: number; par: number }> = {
   easy: { chickens: 3, sheep: 1, gate: 0.5, speed: 0.8, jitter: 0.2, home: 1.6, par: 60 },
@@ -25,7 +26,23 @@ interface Beast {
   wait: number;
   penned: boolean;
   frameT: number;
+  /** Together, on players who are not the host: where the host last saw it. */
+  tx?: number;
+  ty?: number;
 }
+
+/** Another farmer in the field, in a game together. */
+interface Buddy {
+  sprite: CritterSprite;
+  label: Phaser.GameObjects.Text;
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+}
+
+/** How often positions are shared in a game together (ms). */
+const SEND_MS = 150;
 
 /**
  * Animal Round-up: the chickens and sheep got out. Tap or drag to walk your farmer;
@@ -42,27 +59,115 @@ export class RoundupScene extends Phaser.Scene {
   private t0 = 0;
   private status!: Phaser.GameObjects.Text;
   private ui: Phaser.GameObjects.GameObject[] = [];
+  private bg: Phaser.GameObjects.Graphics | null = null;
+  private joining = false;
+  private together: Together | null = null;
+  private live: LiveState | null = null;
+  private diff: Difficulty = 'normal';
+  private buddies = new Map<string, Buddy>();
+  private sendT = 0;
+  private lastSent = '';
+  /** Together: this device moves the animals (the host does). */
+  private simulating = false;
+  private credit: Record<string, number> = {};
 
   constructor() {
     super('Roundup');
   }
 
+  init(data?: { join?: boolean }) {
+    this.joining = !!data?.join;
+  }
+
   private get L() {
-    return LEVELS[settings.difficulty];
+    return LEVELS[this.diff];
   }
 
   create() {
     this.phase = 'ready';
     this.beasts = [];
     this.target = null;
+    this.live = null;
+    this.simulating = false;
+    this.credit = {};
+    this.buddies = new Map();
+    this.bg = null;
+    this.diff = settings.difficulty;
     const W = this.scale.width;
     const H = this.scale.height;
     const L = this.L;
     this.field = { x: u(14), y: u(110), w: W - u(28), h: H - u(124) };
     const f = this.field;
+    const pw = Math.min(f.w * 0.6, u(360));
+    const ph = Math.min(f.h * 0.3, u(170));
+    this.pen = { x: W / 2 - pw / 2, y: f.y + u(16), w: pw, h: ph, g0: W / 2 - (pw * L.gate) / 2, g1: W / 2 + (pw * L.gate) / 2 };
+    const sky = this.add.graphics();
+    sky.fillStyle(0xbfe3f0, 1);
+    sky.fillRect(0, 0, W, H);
+    this.drawField();
+
+    const look = loadLook();
+    this.farmer = new CritterSprite(this, W / 2, f.y + f.h - u(20), CRITTERS[look.critter], SCARVES[look.scarf], u(80));
+    this.spawnBeasts(true);
+
+    this.status = text(this, W / 2, u(90), '', 17, hex(C.ink), 700).setDepth(9000);
+    topBar(this, () => this.finish(true), () => this.phase !== 'play' && !this.together?.active);
+    restartOnResize(this, () => this.phase !== 'play' && !this.together?.active);
+    this.input.on('pointerdown', (pt: Phaser.Input.Pointer) => this.walkTo(pt));
+    this.input.on('pointermove', (pt: Phaser.Input.Pointer) => pt.isDown && this.walkTo(pt));
+    this.input.keyboard?.on('keydown-ESC', () => this.finish(true));
+
+    this.together = new Together(this, 'roundup', 'Animal Round-up', {
+      onStart: (l) => this.startTogether(l),
+      onLive: (l) => this.onLive(l),
+      onGone: () => this.phase === 'ready' && this.showIntro(),
+    });
+    // The host shares the field shape and the pen, so everyone plays on the same field
+    this.together.startExtra = () => ({ ar: this.field.w / this.field.h, pen: this.penToN() });
+    if (this.joining) void this.together.join();
+    else this.showIntro();
+  }
+
+  private showIntro() {
+    this.ui.forEach((o) => o.destroy());
+    this.ui = introCard(
+      this,
+      'Animal Round-up',
+      ['The animals got out!', 'Tap to walk. Animals step away from you.', 'Walk behind them to steer them through the gate.'],
+      () => this.start(),
+      'Start',
+      () => {
+        this.ui.forEach((o) => o.destroy());
+        this.ui = [];
+        void this.together!.host();
+      },
+    );
+  }
+
+  /** Put the animals in the field (random spots below the pen), or just make them when `place` is false. */
+  private spawnBeasts(place: boolean) {
+    this.beasts.forEach((b) => b.g.destroy());
+    this.beasts = [];
+    const L = this.L;
+    const f = this.field;
+    const p = this.pen;
+    for (let i = 0; i < L.chickens + L.sheep; i++) {
+      const kind = i < L.chickens ? 'chicken' : 'sheep';
+      const bx = f.x + u(30) + Math.random() * (f.w - u(60));
+      const by = p.y + p.h + u(60) + Math.random() * Math.max(u(20), f.y + f.h - (p.y + p.h) - u(140));
+      const g = this.add.graphics().setVisible(place);
+      this.beasts.push({ kind, g, x: bx, y: by, vx: 0, vy: 0, wait: Math.random(), penned: false, frameT: Math.random() * 3 });
+    }
+  }
+
+  /** Draw the grass field and the pen for the current field and pen boxes. */
+  private drawField() {
+    this.bg?.destroy();
     const g = this.add.graphics();
-    g.fillStyle(0xbfe3f0, 1);
-    g.fillRect(0, 0, W, H);
+    this.bg = g;
+    const f = this.field;
+    const W = this.scale.width;
+    void W;
     g.fillStyle(C.grassA, 1);
     g.fillRoundedRect(f.x, f.y, f.w, f.h, u(18));
     g.fillStyle(C.grassB, 1);
@@ -71,10 +176,8 @@ export class RoundupScene extends Phaser.Scene {
     for (let i = 0; i < 12; i++) g.fillCircle(f.x + ((i * 131) % f.w), f.y + ((i * 71) % f.h), u(3));
 
     // The pen at the top, with a gate in the middle of its bottom fence
-    const pw = Math.min(f.w * 0.6, u(360));
-    const ph = Math.min(f.h * 0.3, u(170));
-    this.pen = { x: W / 2 - pw / 2, y: f.y + u(16), w: pw, h: ph, g0: W / 2 - (pw * L.gate) / 2, g1: W / 2 + (pw * L.gate) / 2 };
     const p = this.pen;
+    const gateX = (p.g0 + p.g1) / 2;
     g.fillStyle(C.straw, 1);
     g.fillRect(p.x, p.y, p.w, p.h);
     g.fillStyle(C.strawLine, 1);
@@ -99,24 +202,174 @@ export class RoundupScene extends Phaser.Scene {
     g.fillRect(p.g0 - u(5), p.y + p.h - u(24), u(10), u(28));
     g.fillRect(p.g1 - u(5), p.y + p.h - u(24), u(10), u(28));
     g.fillStyle(C.cream, 0.8);
-    g.fillTriangle(W / 2 - u(14), p.y + p.h + u(26), W / 2 + u(14), p.y + p.h + u(26), W / 2, p.y + p.h + u(10));
+    g.fillTriangle(gateX - u(14), p.y + p.h + u(26), gateX + u(14), p.y + p.h + u(26), gateX, p.y + p.h + u(10));
+  }
 
-    const look = loadLook();
-    this.farmer = new CritterSprite(this, W / 2, f.y + f.h - u(20), CRITTERS[look.critter], SCARVES[look.scarf], u(80));
-    for (let i = 0; i < L.chickens + L.sheep; i++) {
-      const kind = i < L.chickens ? 'chicken' : 'sheep';
-      const bx = f.x + u(30) + Math.random() * (f.w - u(60));
-      const by = p.y + p.h + u(60) + Math.random() * Math.max(u(20), f.y + f.h - (p.y + p.h) - u(140));
-      this.beasts.push({ kind, g: this.add.graphics(), x: bx, y: by, vx: 0, vy: 0, wait: Math.random(), penned: false, frameT: Math.random() * 3 });
+  // ---------- Together ----------
+
+  /** A point in the field as whole numbers out of 1000, the same on every screen. */
+  private toN(x: number, y: number) {
+    const f = this.field;
+    return [Math.round(((x - f.x) / f.w) * 1000), Math.round(((y - f.y) / f.h) * 1000)];
+  }
+
+  private fromN(nx: number, ny: number) {
+    const f = this.field;
+    return { x: f.x + (nx / 1000) * f.w, y: f.y + (ny / 1000) * f.h };
+  }
+
+  private penToN() {
+    const p = this.pen;
+    const f = this.field;
+    const fx = (v: number) => Math.round(((v - f.x) / f.w) * 1000);
+    const fy = (v: number) => Math.round(((v - f.y) / f.h) * 1000);
+    return [fx(p.x), fy(p.y), Math.round((p.w / f.w) * 1000), Math.round((p.h / f.h) * 1000), fx(p.g0), fx(p.g1)];
+  }
+
+  private startTogether(l: LiveState) {
+    unlockAudio();
+    this.live = l;
+    this.diff = l.diff;
+    // Fit a field with the host's shape inside this screen, so positions match on every device
+    const W = this.scale.width;
+    const H = this.scale.height;
+    const box = { x: u(14), y: u(110), w: W - u(28), h: H - u(124) };
+    const ar = l.ar && l.ar > 0 ? l.ar : box.w / box.h;
+    let fw = box.w;
+    let fh = fw / ar;
+    if (fh > box.h) {
+      fh = box.h;
+      fw = fh * ar;
     }
+    this.field = { x: box.x + (box.w - fw) / 2, y: box.y + (box.h - fh) / 2, w: fw, h: fh };
+    const pn = l.pen ?? this.penToN();
+    const a = this.fromN(pn[0], pn[1]);
+    const pw = (pn[2] / 1000) * fw;
+    const ph = (pn[3] / 1000) * fh;
+    this.pen = { x: a.x, y: a.y, w: pw, h: ph, g0: this.fromN(pn[4], 0).x, g1: this.fromN(pn[5], 0).x };
+    this.drawField();
+    this.simulating = this.together!.isHost;
+    this.spawnBeasts(this.simulating);
+    // Start side by side along the bottom of the field
+    const ids = playerOrder(l);
+    const me = store.remote?.uid ?? '';
+    const i = Math.max(0, ids.indexOf(me));
+    this.farmer.x = this.field.x + (this.field.w * (i + 1)) / (ids.length + 1);
+    this.farmer.y = this.field.y + this.field.h - u(20);
+    this.farmer.place();
+    this.target = null;
+    this.phase = 'play';
+    this.t0 = this.time.now;
+    if (this.simulating) this.sendHerd();
+  }
 
-    this.status = text(this, W / 2, u(90), '', 17, hex(C.ink), 700).setDepth(20);
-    topBar(this, () => this.finish(true), () => this.phase !== 'play');
-    restartOnResize(this, () => this.phase !== 'play');
-    this.input.on('pointerdown', (pt: Phaser.Input.Pointer) => this.walkTo(pt));
-    this.input.on('pointermove', (pt: Phaser.Input.Pointer) => pt.isDown && this.walkTo(pt));
-    this.input.keyboard?.on('keydown-ESC', () => this.finish(true));
-    this.ui = introCard(this, 'Animal Round-up', ['The animals got out!', 'Tap to walk. Animals step away from you.', 'Walk behind them to steer them through the gate.'], () => this.start());
+  private onLive(l: LiveState) {
+    this.live = l;
+    if (this.phase === 'play' && !this.simulating && l.herd?.a) {
+      l.herd.a.forEach((row, i) => {
+        const b = this.beasts[i];
+        if (!b) return;
+        const pt = this.fromN(row[0], row[1]);
+        if (!b.g.visible) {
+          b.x = pt.x;
+          b.y = pt.y;
+          b.g.setVisible(true);
+        }
+        b.tx = pt.x;
+        b.ty = pt.y;
+        if (row[2] && !b.penned) this.penned(b);
+      });
+    }
+    // The host left during the game: this device takes over moving the animals
+    if (this.phase === 'play' && !this.simulating && this.together!.isHost) {
+      this.simulating = true;
+      this.credit = { ...(l.scores ?? {}) };
+    }
+    if (this.phase === 'play' && l.phase === 'done' && !this.simulating) {
+      this.phase = 'result';
+      this.target = null;
+      this.status.setText('');
+      this.ui = togetherResult(this, l, 'Everyone is home!', l.result ?? {}, 'animals', l.reward ?? {}, false);
+    }
+  }
+
+  private sendHerd() {
+    void store.liveSet('herd', { a: this.beasts.map((b) => [...this.toN(b.x, b.y), b.penned ? 1 : 0]) });
+  }
+
+  /** Other farmers in the field: add, move and remove them to match the session. */
+  private updateBuddies(dt: number) {
+    const l = this.live;
+    if (!l) return;
+    const me = store.remote?.uid;
+    for (const [uid, b] of this.buddies) {
+      if (!l.players[uid]) {
+        b.sprite.destroy();
+        b.label.destroy();
+        this.buddies.delete(uid);
+      }
+    }
+    for (const [uid, p] of Object.entries(l.players)) {
+      if (uid === me) continue;
+      const pos = l.pos?.[uid];
+      if (!pos) continue;
+      const pt = this.fromN(pos[0], pos[1]);
+      let b = this.buddies.get(uid);
+      if (!b) {
+        const sprite = new CritterSprite(this, pt.x, pt.y, CRITTERS[p.critter] ?? CRITTERS[0], SCARVES[p.scarf] ?? SCARVES[0], u(80));
+        const label = text(this, pt.x, pt.y - u(92), p.name, 13, hex(C.cream), 700);
+        label.setStroke(hex(0x3a2a1a), u(4));
+        b = { sprite, label, x: pt.x, y: pt.y, tx: pt.x, ty: pt.y };
+        this.buddies.set(uid, b);
+      }
+      b.tx = pt.x;
+      b.ty = pt.y;
+      const k = 1 - Math.exp(-dt * 10);
+      const dx = (b.tx - b.x) * k;
+      const dy = (b.ty - b.y) * k;
+      b.x += dx;
+      b.y += dy;
+      b.sprite.x = b.x;
+      b.sprite.y = b.y;
+      b.sprite.move(Math.abs(dx) > 0.3 ? dx : 0, Math.abs(dy) > 0.3 ? dy : 0, dt);
+      b.label.setPosition(b.x, b.y - u(92)).setDepth(b.y + 1);
+    }
+  }
+
+  /** Where every farmer is, for the animals to step away from. */
+  private scarers() {
+    const out: { uid: string; x: number; y: number }[] = [{ uid: store.remote?.uid ?? '', x: this.farmer.x, y: this.farmer.y }];
+    for (const [uid, b] of this.buddies) out.push({ uid, x: b.x, y: b.y });
+    return out;
+  }
+
+  private async finishTogether() {
+    this.phase = 'result';
+    this.target = null;
+    this.status.setText('');
+    this.sendHerd();
+    const chickens = this.beasts.filter((b) => b.kind === 'chicken').length;
+    const sheep = this.beasts.length - chickens;
+    const secs = (this.time.now - this.t0) / 1000;
+    const quick = secs <= this.L.par;
+    const reward = { egg: chickens + (quick ? 1 : 0), wool: sheep };
+    const l = store.live ?? this.live!;
+    const first = await store.liveClaimReward();
+    if (first) {
+      store.event(`and the family rounded up every animal together in ${Math.round(secs)} seconds (+${reward.egg} eggs, +${reward.wool} wool)`);
+      store.liveEnd(this.credit, { reward });
+    }
+    if (!this.scene.isActive()) return;
+    this.ui = togetherResult(this, l, 'Everyone is home!', this.credit, 'animals', reward, first);
+  }
+
+  /** An animal just went into the pen: a little heart. */
+  private penned(b: Beast) {
+    b.penned = true;
+    b.wait = 0.5;
+    b.kind === 'chicken' ? sfx.cluck() : sfx.pop();
+    const t = text(this, b.x, b.y - u(40), '♥', 26, hex(C.berry), 700).setDepth(9000);
+    this.tweens.add({ targets: t, y: t.y - u(30), alpha: 0, duration: 800, onComplete: () => t.destroy() });
   }
 
   private start() {
@@ -162,6 +415,7 @@ export class RoundupScene extends Phaser.Scene {
   update(time: number, dtMs: number) {
     const dt = Math.min(dtMs / 1000, 0.05);
     const L = this.L;
+    const together = !!this.live && this.phase !== 'ready';
     let fdx = 0;
     let fdy = 0;
     if (this.phase === 'play' && this.target) {
@@ -179,11 +433,47 @@ export class RoundupScene extends Phaser.Scene {
     }
     this.farmer.move(fdx, fdy, dt);
 
+    let sendNow = false;
+    if (together) {
+      this.updateBuddies(dt);
+      this.sendT -= dtMs;
+      if (this.sendT <= 0) {
+        this.sendT = SEND_MS;
+        sendNow = true;
+        const uid = store.remote?.uid;
+        const pos = JSON.stringify(this.toN(this.farmer.x, this.farmer.y));
+        if (uid && pos !== this.lastSent && this.phase === 'play') {
+          this.lastSent = pos;
+          void store.liveSet(`pos/${uid}`, JSON.parse(pos));
+        }
+      }
+    }
+    const scarers = together ? this.scarers() : [{ uid: '', x: this.farmer.x, y: this.farmer.y }];
+
     for (const b of this.beasts) {
+      if (together && !this.simulating) {
+        // The host moves the animals; follow smoothly
+        if (b.tx != null && b.ty != null) {
+          const k = 1 - Math.exp(-dt * 10);
+          b.vx = (b.tx - b.x) * k * 60;
+          b.vy = (b.ty - b.y) * k * 60;
+          b.x += (b.tx - b.x) * k;
+          b.y += (b.ty - b.y) * k;
+        }
+        this.drawBeast(b, dt);
+        continue;
+      }
       const speed = (b.kind === 'chicken' ? u(150) : u(115)) * L.speed;
-      const fx = b.x - this.farmer.x;
-      const fy = b.y - (this.farmer.y - u(20));
-      const fd = Math.hypot(fx, fy);
+      // Step away from the nearest farmer
+      let near = scarers[0];
+      let nd = Infinity;
+      for (const s of scarers) {
+        const d = Math.hypot(b.x - s.x, b.y - (s.y - u(20)));
+        if (d < nd) (nd = d), (near = s);
+      }
+      const fx = b.x - near.x;
+      const fy = b.y - (near.y - u(20));
+      const fd = nd;
       const scare = b.kind === 'chicken' ? u(120) : u(135);
       if (b.penned) {
         // Safe and happy: potter about inside the pen
@@ -242,13 +532,30 @@ export class RoundupScene extends Phaser.Scene {
         b.x = m.x;
         b.y = m.y;
         if (this.inPen(b.x, b.y, u(10))) {
-          b.penned = true;
-          b.wait = 0.5;
-          b.kind === 'chicken' ? sfx.cluck() : sfx.pop();
-          const t = text(this, b.x, b.y - u(40), '♥', 26, hex(C.berry), 700).setDepth(30);
-          this.tweens.add({ targets: t, y: t.y - u(30), alpha: 0, duration: 800, onComplete: () => t.destroy() });
+          this.penned(b);
+          if (together && near.uid) {
+            // Whoever was nearest gets the thanks for this one
+            this.credit[near.uid] = (this.credit[near.uid] ?? 0) + 1;
+            void store.liveSet(`scores/${near.uid}`, this.credit[near.uid]);
+          }
         }
       }
+      this.drawBeast(b, dt);
+    }
+    if (together && this.simulating && sendNow && this.phase === 'play') this.sendHerd();
+
+    if (this.phase === 'play') {
+      const n = this.beasts.filter((b) => b.penned).length;
+      const secs = Math.floor((time - this.t0) / 1000);
+      this.status.setText(`In the pen: ${n} of ${this.beasts.length}   ·   ${secs}s`);
+      if (n === this.beasts.length) {
+        if (!together) this.finish(false);
+        else if (this.simulating) void this.finishTogether();
+      }
+    }
+  }
+
+  private drawBeast(b: Beast, dt: number) {
       const moving = Math.abs(b.vx) + Math.abs(b.vy) > u(5);
       b.frameT += dt * (moving ? 8 : 0);
       const frame = Math.floor(b.frameT) % 2;
@@ -257,18 +564,10 @@ export class RoundupScene extends Phaser.Scene {
       const s = u(b.kind === 'chicken' ? 1.9 : 1.7);
       const flip = b.vx < -u(2) ? -1 : b.vx > u(2) ? 1 : Math.sign(b.g.scaleX) || 1;
       b.g.setPosition(b.x, b.y).setScale(s * flip, s).setDepth(b.y);
-    }
-
-    if (this.phase === 'play') {
-      const n = this.beasts.filter((b) => b.penned).length;
-      const secs = Math.floor((time - this.t0) / 1000);
-      this.status.setText(`In the pen: ${n} of ${this.beasts.length}   ·   ${secs}s`);
-      if (n === this.beasts.length) this.finish(false);
-    }
   }
 
   private finish(early: boolean) {
-    if (this.phase !== 'play') return leave(this);
+    if (this.phase !== 'play' || this.live) return leave(this); // leaving a game together: the family keeps playing
     this.phase = 'result';
     this.target = null;
     this.status.setText('');

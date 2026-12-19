@@ -28,7 +28,34 @@ function tone(freq: number, dur = 0.1, type: OscillatorType = 'sine', vol = 0.08
   o.stop(t + dur + 0.02);
 }
 
+let noise: AudioBuffer | null = null;
+
+/** A short, soft puff of filtered noise: a footstep on grass. */
+function step(pitch: number) {
+  if (!ctx || !settings.sound) return;
+  if (!noise) {
+    noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.12), ctx.sampleRate);
+    const d = noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  }
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = noise;
+  const f = ctx.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = 520 * pitch;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.05, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+  src.connect(f).connect(g).connect(ctx.destination);
+  src.start(t);
+  src.stop(t + 0.13);
+}
+
 export const sfx = {
+  /** Soft footsteps; alternate `left` for a gentle left-right rhythm. */
+  step: (left: boolean) => step((left ? 0.9 : 1.1) * (0.92 + Math.random() * 0.16)),
   tap: () => tone(660, 0.06, 'triangle', 0.05),
   plant: () => { tone(320, 0.08, 'triangle'); tone(420, 0.1, 'triangle', 0.06, 0.06); },
   water: () => tone(900, 0.25, 'sine', 0.05, 0, 400),

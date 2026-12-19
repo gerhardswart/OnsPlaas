@@ -18,6 +18,8 @@ What the rules allow:
 - Nobody can list all farms; you must know a farm's code to open it.
 - Noticeboard lines can be added but not changed or deleted.
 - Each player can only change their own name and look.
+- Family members can write the live game session (`live`), used for games together.
+  (Added in Phase 4: publish the rules again if you set them up before.)
 
 ## Data layout
 
@@ -25,6 +27,7 @@ What the rules allow:
 farms/{CODE}/farm      plots, storehouse, wishes, hearts (shared, changed in transactions)
 farms/{CODE}/feed      noticeboard lines
 farms/{CODE}/members   who plays on this farm, who is on it right now, and where they stand
+farms/{CODE}/live      the game the family is playing together right now, if any
 ```
 
 Each player's chosen seed and watering can are kept on their own device.

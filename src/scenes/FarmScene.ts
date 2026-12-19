@@ -10,6 +10,7 @@ import { store, ActResult } from '../game/store';
 import { sfx, unlockAudio } from '../sfx';
 import type { UIScene } from './UIScene';
 import type { Member } from '../net/remote';
+import { CROP_DEFS, CropKind } from '../game/items';
 
 /** A family member seen walking on this farm. */
 interface Other {
@@ -18,6 +19,10 @@ interface Other {
   tx: number;
   ty: number;
   look: string;
+  /** What they hold ("can", "scythe", "seeds:carrot"), drawn in their hand. */
+  held: Phaser.GameObjects.Graphics;
+  heldCode: string;
+  heldSig: string;
 }
 
 const T = TILE;
@@ -59,6 +64,8 @@ interface PlotView {
 
 /** The shared farm: walk, plant, water, harvest, fish and visit the Wish board. */
 export class FarmScene extends Phaser.Scene {
+  private stepT = 0;
+  private stepLeft = false;
   private ground!: Ground[][];
   private player!: CritterSprite;
   private others = new Map<string, Other>();
@@ -252,12 +259,13 @@ export class FarmScene extends Phaser.Scene {
       if (!o) {
         const sprite = new CritterSprite(this, tx, ty, crit, scarf, T * 1.15);
         const tag = this.makeTag(m);
-        this.others.set(m.uid, { sprite, tag, tx, ty, look });
+        this.others.set(m.uid, { sprite, tag, tx, ty, look, held: this.add.graphics(), heldCode: m.pos!.t ?? '', heldSig: '' });
         sprite.g.setAlpha(0);
         this.tweens.add({ targets: [sprite.g, tag], alpha: 1, duration: 400 });
       } else {
         o.tx = tx;
         o.ty = ty;
+        o.heldCode = m.pos!.t ?? '';
         if (o.look !== look) {
           o.look = look;
           o.sprite.setLook(crit, scarf);
@@ -290,6 +298,7 @@ export class FarmScene extends Phaser.Scene {
   private dropOther(o: Other) {
     o.sprite.destroy();
     o.tag.destroy();
+    o.held.destroy();
   }
 
   /** Walk each family member smoothly toward the last spot their device shared. */
@@ -314,6 +323,7 @@ export class FarmScene extends Phaser.Scene {
       }
       sp.move(mx, my, dt);
       o.tag.setPosition(sp.x, sp.y - T * 1.05).setDepth(sp.y + 1);
+      this.drawOtherHeld(o);
     }
   }
 
@@ -461,6 +471,28 @@ export class FarmScene extends Phaser.Scene {
     this.held.setPosition(hx, hy).setScale(flip, 1).setDepth(f.y < 0 ? this.player.y - 1 : this.player.y + 1);
   }
 
+  /** Another farmer's seed bag, can or scythe, in their hand. */
+  private drawOtherHeld(o: Other) {
+    const [tool, seed] = o.heldCode.split(':');
+    if (o.heldCode !== o.heldSig) {
+      o.heldSig = o.heldCode;
+      const g = o.held;
+      g.clear();
+      if (tool === 'can') drawCan(g, 0, 0, 30);
+      else if (tool === 'seeds') drawSeedBag(g, 0, 0, 30, seed in CROP_DEFS ? (seed as CropKind) : 'carrot');
+      else if (tool === 'scythe') drawScythe(g, 0, -4, 36);
+    }
+    if (!tool) return;
+    const sp = o.sprite;
+    const f = sp.facing;
+    const side = f.x !== 0 ? f.x : 1;
+    o.held
+      .setPosition(sp.x + side * T * 0.38, sp.y - T * 0.42)
+      .setScale(side < 0 ? -1 : 1, 1)
+      .setDepth(f.y < 0 ? sp.y - 1 : sp.y + 1)
+      .setAlpha(sp.g.alpha);
+  }
+
   /** Plant or water the field tile under the farmer's feet, depending on the tool in hand. */
   private walkOverField() {
     const tx = Math.floor(this.player.x / T);
@@ -548,14 +580,14 @@ export class FarmScene extends Phaser.Scene {
   }
 
   /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
-  private goMini(key: 'Fishing' | 'Kitchen' | 'Roundup' | 'HarvestRush') {
+  goMini(key: 'Fishing' | 'Kitchen' | 'Roundup' | 'HarvestRush', data?: { join?: boolean }) {
     this.job = null;
     this.target = null;
     this.marker.clear();
     this.highlight.clear();
     this.scene.pause();
     this.scene.sleep('UI');
-    this.scene.launch(key);
+    this.scene.launch(key, data);
   }
 
   // ---------- Little bits of feedback ----------
@@ -702,6 +734,15 @@ export class FarmScene extends Phaser.Scene {
       }
     }
     this.player.move(dx, dy, dt);
+    // Soft footsteps while walking
+    if (Math.abs(dx) + Math.abs(dy) > 0.001) {
+      this.stepT -= dt;
+      if (this.stepT <= 0) {
+        this.stepT = 0.3;
+        this.stepLeft = !this.stepLeft;
+        sfx.step(this.stepLeft);
+      }
+    } else this.stepT = 0.08;
     this.drawHeld(time);
     this.walkOverField();
     store.sendPos({ x: this.player.x / T, y: this.player.y / T });

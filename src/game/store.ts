@@ -167,8 +167,8 @@ class Store extends Phaser.Events.EventEmitter {
     this.remote?.setMe(me);
   }
 
-  private lastPos: { x: number; y: number } | null = null;
-  private wantPos: { x: number; y: number } | null = null;
+  private lastPos: { x: number; y: number; t?: string } | null = null;
+  private wantPos: { x: number; y: number; t?: string } | null = null;
   private posTimer: ReturnType<typeof setTimeout> | undefined;
   private lastPosAt = 0;
 
@@ -179,8 +179,11 @@ class Store extends Phaser.Events.EventEmitter {
   sendPos(pos: { x: number; y: number } | null, force = false) {
     if (!this.remote) return;
     const t = Date.now();
-    const r = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
-    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y : r === this.lastPos;
+    // What the farmer holds goes along, so the family sees it in their hand too
+    const held = this.tool === 'seeds' ? `seeds:${this.s.seed}` : this.tool ?? undefined;
+    const r: { x: number; y: number; t?: string } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
+    if (r && held) r.t = held;
+    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y && r.t === this.lastPos.t : r === this.lastPos;
     this.wantPos = r;
     if (same) return;
     if (!force && r && t - this.lastPosAt < 330) {
@@ -339,10 +342,10 @@ class Store extends Phaser.Events.EventEmitter {
     return this.liveTx<boolean>('rewarded', (cur) => (cur ? undefined : true));
   }
 
-  liveEnd(result: Record<string, number> = {}) {
+  liveEnd(result: Record<string, number> = {}, extra: Partial<LiveState> = {}) {
     const r = this.remote;
     if (!r) return;
-    void update(r.path('live'), { phase: 'done', result });
+    void update(r.path('live'), { phase: 'done', result, ...extra });
   }
 
   /** Read the session straight from the database (used right after joining). */

@@ -5,6 +5,7 @@
  * small bits of shared state inside the session.
  */
 import type { Difficulty } from '../settings';
+import type { ItemId } from '../game/items';
 
 export type LiveGame = 'harvest' | 'fishing' | 'roundup' | 'kitchen';
 
@@ -43,12 +44,16 @@ export interface LiveState {
   shoo?: Record<string, string>;
   /** Animal Round-up: animal positions from the host, and each farmer's position. */
   herd?: { a: number[][] };
+  /** Animal Round-up: the pen as fractions (of 1000) of the host's field: x, y, w, h, gate left, gate right. */
+  pen?: number[];
   pos?: Record<string, number[]>;
   /** Kitchen Rush: the shared recipe and whose turn it is. */
-  cook?: { r: number; step: number; stars: number; order: string[]; prog?: number; needle?: number; zone?: number };
+  cook?: { r: number; step: number; stars: number; order: string[]; prog?: number; needle?: number; zone?: number; by?: Record<string, number> };
   /** Set once by whoever puts the shared reward in the storehouse. */
   rewarded?: boolean;
   result?: Record<string, number>;
+  /** What the family got, for players who did not put it in the storehouse themselves. */
+  reward?: Partial<Record<ItemId, number>>;
 }
 
 const GAMES: LiveGame[] = ['harvest', 'fishing', 'roundup', 'kitchen'];
