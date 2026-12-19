@@ -56,7 +56,7 @@ export const PROPS: Prop[] = [
   { kind: 'board', x: 10, y: 2, w: 1, h: 1, label: 'Wish board', note: 'Fill villager wishes to earn hearts.' },
   { kind: 'barn', x: 3, y: 14, w: 4, h: 3, label: 'Barn: Animal Round-up', note: 'Round up the runaway animals.' },
   { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse: project', note: 'A family project will repair this.' },
-  { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Harvest Rush', note: 'Ring the bell for Harvest Rush.' },
+  { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Crop Swap', note: 'Ring the bell for Crop Swap.' },
   { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
   { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Die Bos', note: 'Follow the path left into the woods.' },

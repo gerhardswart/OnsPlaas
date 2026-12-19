@@ -112,7 +112,7 @@ export class UIScene extends Phaser.Scene {
 
   // ---------- Invite to a game together ----------
 
-  /** "Ouma wants to play Harvest Rush together [Join]", while someone else's lobby is open. */
+  /** "Ouma wants to play Crop Swap together [Join]", while someone else's lobby is open. */
   private buildInvite(force = false) {
     const l = store.live;
     const uid = store.remote?.uid;
@@ -878,7 +878,7 @@ function hintFor(s: FarmState) {
   if (plots.some((p) => !p.crop) && plots.filter((p) => p.crop).length < 6)
     return store.tool === 'seeds' ? 'Walk over empty soil to plant seeds' : 'Tap the seed bag to hold it, then walk over empty soil';
   if (canGiveAny(s)) return 'A family project can use what is in the storehouse';
-  const tips = ['Crops are growing. Try fishing at the pond!', 'Cook a meal in the kitchen', 'Ring the bell for Harvest Rush', 'The barn animals need rounding up'];
+  const tips = ['Crops are growing. Try fishing at the pond!', 'Cook a meal in the kitchen', 'Ring the bell for Crop Swap', 'The barn animals need rounding up'];
   return tips[Math.floor(Date.now() / 20000) % tips.length];
 }
 

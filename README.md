@@ -12,14 +12,21 @@ teamwork over competition. All characters, art and the world are original.
 **Phase 4: playing together live.** When family members are online at the same time,
 every mini game has a **Play together** button. Everyone else on the farm sees an invite
 with a **Join** button, and the one who started presses Start:
-**Harvest Rush** together fills one family basket from the same field, the **fishing contest**
+**Crop Swap** together has everyone filling one big family order, each on their own board, the **fishing contest**
 runs for 2 minutes with a live scoreboard (everyone keeps their fish, plus a family bonus),
 **Animal Round-up** together has every farmer herding the same animals, and **Kitchen Rush**
 together passes the pot around: each player does one step of the recipe. On the farm you see
 what each family member is holding, and walking has soft footsteps. The **Say hi** button
 shows an emoji over your farmer's head for everyone on the farm.
 
-**New: Die Bos, the woods.** Follow the farm path off the left edge to walk into the woods,
+**New: Crop Swap** (ring the bell, where Harvest Rush used to be). A board full of carrots, wheat,
+berries and pumpkins, with flowers and clovers in the way. Swap two pieces next to each other to make a row of three
+or more, and fill the order before the moves run out. Four in a row makes a helper that clears a whole row or column,
+an L or T shape makes one that clears both, and five in a row makes a sun that clears every piece of one kind
+(tap a helper to set it off, or swap it). Every 6 crops cleared puts one in the family storehouse, and filling the order
+adds 2 of each crop in it. Running out of moves is not losing: you keep what you gathered.
+
+**Die Bos, the woods.** Follow the farm path off the left edge to walk into the woods,
 and follow it off the right edge of the woods to go home. You see the family members who are on
 the same map, and the signpost by the way out shows who is on the other one. In the woods the
 screen switches to combat mode: a health bar and big **Sword** and **Bow** buttons. Hold a weapon and
@@ -32,7 +39,7 @@ all and Christoffel wakes up in Die Grot; beat him and everyone goes home while 
 farm the whole family fights the same monsters: hits add up, a beaten monster is gone for everyone and
 its loot lands once, and Christoffel's defeat sends everyone in the woods home together.
 
-Phase 3 added Harvest Rush, Kitchen Rush, Animal Round-up, family projects (the bridge and
+Phase 3 added Harvest Rush (now replaced by Crop Swap), Kitchen Rush, Animal Round-up, family projects (the bridge and
 the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined
 with a 6-letter code.
 
@@ -86,7 +93,7 @@ src/
   world/map.ts       the farm layout;  world/woods.ts  Die Bos, the woods left of the farm
   game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
-                     Fishing, HarvestRush, Kitchen, Roundup (shared pieces in mini.ts)
+                     Fishing, CropSwap, Kitchen, Roundup (shared pieces in mini.ts)
   sfx.ts             small synthesised sound effects
   net/firebase.ts    Firebase settings and anonymous sign-in
   net/remote.ts      the shared farm, noticeboard and members in the Realtime Database
