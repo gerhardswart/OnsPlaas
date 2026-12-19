@@ -169,20 +169,35 @@ export class UIScene extends Phaser.Scene {
     const r = u(34);
     const by = H - m - r - u(14);
     const seedX = m + r + u(4);
+    // Tap to hold the seed bag; tap again (while holding it) to choose a different seed
+    const seedsOn = store.tool === 'seeds';
     c.add(this.roundButton(seedX, by, r, `${CROP_DEFS[s.seed].name} seeds`, (g) => {
       const icon = itemIcon(this, s.seed, seedX, by, r * 1.35);
       void g;
       return [icon];
-    }, () => this.open('seeds')));
+    }, () => {
+      if (seedsOn) this.open('seeds');
+      else {
+        store.setTool('seeds');
+        this.say('Holding the seed bag: walk over empty soil to plant');
+      }
+    }, undefined, seedsOn));
 
     // The can sits beside the seed button, or above it when the screen is narrow
     const canW = u(56) + u(13) * 4;
-    const roomy = seedX + r * 2 + u(18) + canW < W - m - r * 4 - u(24);
+    const roomy = seedX + r * 2 + u(18) + canW < W - m - r * 6 - u(40);
     const canX = roomy ? seedX + r * 2 + u(18) : m + u(8);
     const canY = roomy ? by : by - r - u(64);
+    const canOn = store.tool === 'can';
     const can = this.add.graphics();
-    can.fillStyle(C.cream, 0.95);
+    can.fillStyle(0x000000, 0.18);
+    can.fillRoundedRect(canX - u(8), canY - u(23), canW, u(52), u(16));
+    can.fillStyle(C.cream, 0.97);
     can.fillRoundedRect(canX - u(8), canY - u(26), canW, u(52), u(16));
+    if (canOn) {
+      can.lineStyle(u(4), C.gold, 1);
+      can.strokeRoundedRect(canX - u(8), canY - u(26), canW, u(52), u(16));
+    }
     drawCan(can, canX + u(20), canY - u(2), u(40));
     for (let i = 0; i < WATER_MAX; i++) {
       const dx = canX + u(48) + (i % 4) * u(13);
@@ -194,6 +209,22 @@ export class UIScene extends Phaser.Scene {
       }
     }
     c.add(can);
+    const canCap = text(this, canX - u(8) + canW / 2, canY + u(36), canOn ? 'Holding' : 'Watering can', 12, hex(C.cream), 700);
+    canCap.setStroke(hex(0x3a2a1a), u(4));
+    c.add(canCap);
+    const canHit = this.add.zone(canX - u(8) + canW / 2, canY, canW + u(8), u(60)).setInteractive({ useHandCursor: true });
+    canHit.on('pointerup', () => {
+      unlockAudio();
+      sfx.tap();
+      if (canOn) {
+        store.setTool(null);
+        this.say('Watering can put away');
+        return;
+      }
+      store.setTool('can');
+      this.say(s.water > 0 ? 'Holding the can: walk over thirsty crops to water them' : 'The can is empty: tap the well to fill it');
+    });
+    c.add(canHit);
 
     // Bottom right: wishes and storehouse
     const storeX = W - m - r - u(4);
@@ -229,6 +260,7 @@ export class UIScene extends Phaser.Scene {
     drawInside: (g: Phaser.GameObjects.Graphics) => Phaser.GameObjects.GameObject[],
     onClick: () => void,
     badge?: string,
+    selected = false,
   ) {
     const c = this.add.container(0, 0);
     const g = this.add.graphics();
@@ -236,6 +268,10 @@ export class UIScene extends Phaser.Scene {
     g.fillCircle(x, y + u(3), r);
     g.fillStyle(C.cream, 0.97);
     g.fillCircle(x, y, r);
+    if (selected) {
+      g.lineStyle(u(4), C.gold, 1);
+      g.strokeCircle(x, y, r);
+    }
     const extra = drawInside(g);
     const cap = text(this, x, y + r + u(10), caption, 12, hex(C.cream), 700);
     cap.setStroke(hex(0x3a2a1a), u(4));
@@ -401,7 +437,7 @@ export class UIScene extends Phaser.Scene {
     const cols = a.w / DPR < 420 ? 2 : 4;
     const rows = Math.ceil(SEED_ORDER.length / cols);
     const cw = a.w / cols;
-    const ch = Math.min(u(170), (a.h - u(30)) / rows);
+    const ch = Math.min(u(160), (a.h - u(90)) / rows);
     SEED_ORDER.forEach((kind, i) => {
       const def = CROP_DEFS[kind];
       const x = a.x + (i % cols) * cw;
@@ -427,7 +463,16 @@ export class UIScene extends Phaser.Scene {
       });
       c.add(hit);
     });
-    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(12), 'Seeds are free. Tap the soil to plant, then water twice.', 13, hex(0x6b5a45), 600));
+    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(70), 'Seeds are free. Walk over empty soil to plant.', 13, hex(0x6b5a45), 600));
+    if (store.tool === 'seeds') {
+      c.add(
+        button(this, a.x + a.w / 2, a.y + a.h - u(28), 'Put the seed bag away', () => {
+          store.setTool(null);
+          this.close();
+          this.say('Hands empty');
+        }, { w: 240, size: 15, fill: 0xeadfc8, color: hex(C.ink) }),
+      );
+    }
   }
 
   private newNotes() {
@@ -611,8 +656,10 @@ function hintFor(s: FarmState) {
   if (s.wishes.some((w) => canFill(s, w))) return 'A wish is ready: tap Wishes to give it';
   const thirsty = plots.some((p) => p.crop && p.stage < 2 && p.wateredAt == null);
   if (thirsty && s.water === 0) return 'Your can is empty: tap the well to fill it';
-  if (thirsty) return 'Tap the crops with a drop to water them';
-  if (plots.some((p) => !p.crop) && plots.filter((p) => p.crop).length < 6) return 'Tap empty soil to plant seeds';
+  if (thirsty && store.tool !== 'can') return 'Crops need water: tap the watering can';
+  if (thirsty) return 'Walk over the crops with a drop to water them';
+  if (plots.some((p) => !p.crop) && plots.filter((p) => p.crop).length < 6)
+    return store.tool === 'seeds' ? 'Walk over empty soil to plant seeds' : 'Tap the seed bag to hold it, then walk over empty soil';
   if (canGiveAny(s)) return 'A family project can use what is in the storehouse';
   const tips = ['Crops are growing. Try fishing at the pond!', 'Cook a meal in the kitchen', 'Ring the bell for Harvest Rush', 'The barn animals need rounding up'];
   return tips[Math.floor(Date.now() / 20000) % tips.length];

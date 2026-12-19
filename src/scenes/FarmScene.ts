@@ -3,7 +3,7 @@ import { TILE, WALK_SPEED, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
-import { drawDrop } from '../art/icons';
+import { drawDrop, drawCan, drawSeedBag } from '../art/icons';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks } from '../world/map';
 import { loadLook } from '../save';
 import { store, ActResult } from '../game/store';
@@ -71,6 +71,11 @@ export class FarmScene extends Phaser.Scene {
   private marker!: Phaser.GameObjects.Graphics;
   private highlight!: Phaser.GameObjects.Graphics;
   private tickTimer = 0;
+  /** The field tile (and tool) the farmer last stood on, so each step acts once. */
+  private walkKey = '';
+  /** What the farmer is holding, drawn beside them. */
+  private held!: Phaser.GameObjects.Graphics;
+  private heldSig = '';
   private open: Unlocks = { bridge: false, greenhouse: false };
 
   constructor() {
@@ -162,6 +167,8 @@ export class FarmScene extends Phaser.Scene {
     const look = loadLook();
     this.player = new CritterSprite(this, data?.x ?? SPAWN.x * T, data?.y ?? SPAWN.y * T, CRITTERS[look.critter], SCARVES[look.scarf], T * 1.15);
     this.marker = this.add.graphics().setDepth(-5);
+    this.held = this.add.graphics();
+    this.heldSig = '';
 
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('up,down,left,right,w,a,s,d') as FarmScene['keys'];
@@ -428,6 +435,59 @@ export class FarmScene extends Phaser.Scene {
     if (this.ground[ty]?.[tx] === 'w') return this.goMini('Fishing');
   }
 
+  /** Draw the seed bag or watering can in the farmer's hand, on the side they face. */
+  private drawHeld(time: number) {
+    const tool = store.tool;
+    const sig = `${tool}|${store.s.seed}|${store.s.water > 0}`;
+    if (sig !== this.heldSig) {
+      this.heldSig = sig;
+      const g = this.held;
+      g.clear();
+      if (tool === 'can') drawCan(g, 0, 0, 30);
+      else if (tool === 'seeds') drawSeedBag(g, 0, 0, 30, store.s.seed);
+      if (tool === 'can' && store.s.water === 0) g.setAlpha(0.6);
+      else g.setAlpha(1);
+    }
+    if (!tool) return;
+    const f = this.player.facing;
+    // Held in front when facing down, to the side otherwise, and behind when walking away
+    const side = f.x !== 0 ? f.x : 1;
+    const bob = Math.sin(time / 180) * 1.2;
+    const hx = this.player.x + side * T * 0.38;
+    const hy = this.player.y - T * 0.42 + bob;
+    this.held.setPosition(hx, hy).setScale(side < 0 ? -1 : 1, 1).setDepth(f.y < 0 ? this.player.y - 1 : this.player.y + 1);
+  }
+
+  /** Plant or water the field tile under the farmer's feet, depending on the tool in hand. */
+  private walkOverField() {
+    const tx = Math.floor(this.player.x / T);
+    const ty = Math.floor((this.player.y - 4) / T);
+    const key = `${tx},${ty},${store.tool}`;
+    if (key === this.walkKey) return;
+    this.walkKey = key;
+    const r = store.walkOver(tx, ty);
+    if (!r) return;
+    const x = (tx + 0.5) * T;
+    const y = ty * T;
+    if (!r.ok) {
+      // Only say "the can is empty" now and then, not on every step
+      if (this.time.now - this.lastWalkMsg > 2500) {
+        this.lastWalkMsg = this.time.now;
+        this.feedback(r, x, y);
+      }
+      return;
+    }
+    // Quiet feedback while walking: a sound and a little puff, no words
+    if (r.kind === 'water') {
+      sfx.water();
+      this.burst(x, y + T * 0.5, 0x4aa3d8);
+    } else {
+      sfx.plant();
+      this.burst(x, y + T * 0.5, C.leafLight);
+    }
+  }
+  private lastWalkMsg = -99999;
+
   private usePlot(tx: number, ty: number) {
     const r = store.usePlot(tx, ty);
     const x = (tx + 0.5) * T;
@@ -634,6 +694,8 @@ export class FarmScene extends Phaser.Scene {
       }
     }
     this.player.move(dx, dy, dt);
+    this.drawHeld(time);
+    this.walkOverField();
     store.sendPos({ x: this.player.x / T, y: this.player.y / T });
     this.updateOthers(dt);
 
