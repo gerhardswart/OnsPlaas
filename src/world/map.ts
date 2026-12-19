@@ -1,0 +1,121 @@
+/**
+ * The farm layout. One shared map for the whole family.
+ *
+ * Ground tiles:
+ *   T tree (blocks)      . grass             f grass with flowers
+ *   P field soil         = path              w pond water (blocks)
+ *   r river (blocks)     m locked meadow     N animal pen floor
+ *   # building footprint (blocks)
+ *   b broken bridge (blocks until repaired, later in the game)
+ *
+ * Buildings and props sit on top of the ground and are listed in PROPS.
+ */
+
+export const MAP_W = 30;
+export const MAP_H = 20;
+
+export type Ground = 'T' | '.' | 'f' | 'P' | '=' | 'w' | 'r' | 'm' | 'N' | '#' | 'b';
+
+export type PropKind =
+  | 'house'
+  | 'shed'
+  | 'barn'
+  | 'greenhouse'
+  | 'board'
+  | 'bell'
+  | 'sign'
+  | 'well';
+
+export interface Prop {
+  kind: PropKind;
+  /** Top-left tile */
+  x: number;
+  y: number;
+  /** Size in tiles */
+  w: number;
+  h: number;
+  label: string;
+  /** Short line shown when a player taps it in the preview. */
+  note: string;
+}
+
+export const PROPS: Prop[] = [
+  { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Farmhouse kitchen', note: 'Kitchen Rush cooking opens here in Phase 3.' },
+  { kind: 'shed', x: 3, y: 2, w: 2, h: 2, label: 'Seed shed', note: 'Pick your seeds here in Phase 1.' },
+  { kind: 'board', x: 10, y: 2, w: 1, h: 1, label: 'Wish board', note: 'Villager wishes appear here in Phase 1.' },
+  { kind: 'barn', x: 3, y: 14, w: 4, h: 3, label: 'Barn', note: 'Animals and Animal Round-up arrive in Phase 3.' },
+  { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse', note: 'A family project will repair this.' },
+  { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Festival bell', note: 'Ring it together for mini games.' },
+  { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
+  { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
+];
+
+/** Where the pond is, for drawing it as one rounded shape. */
+export const POND = { x: 19, y: 14, w: 5, h: 4 };
+/** The animal pen. */
+export const PEN = { x: 7, y: 14, w: 5, h: 4 };
+/** The first field. */
+export const FIELD = { x: 3, y: 6, w: 8, h: 5 };
+/** Bridge tile over the river. */
+export const BRIDGE = { x: 26, y: 10 };
+export const RIVER_X = 26;
+export const SPAWN = { x: 13.5, y: 11.5 };
+
+function hash(x: number, y: number) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+export { hash };
+
+export function buildGround(): Ground[][] {
+  const g: Ground[][] = [];
+  for (let y = 0; y < MAP_H; y++) {
+    const row: Ground[] = [];
+    for (let x = 0; x < MAP_W; x++) {
+      const border = y === 0 || y === MAP_H - 1 || x === 0;
+      row.push(border ? 'T' : hash(x, y) < 0.12 ? 'f' : '.');
+    }
+    g.push(row);
+  }
+  const fill = (x0: number, y0: number, w: number, h: number, c: Ground) => {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) g[y][x] = c;
+  };
+
+  // River on the east, with the locked meadow beyond
+  fill(RIVER_X, 1, 1, MAP_H - 2, 'r');
+  fill(RIVER_X + 1, 0, MAP_W - RIVER_X - 1, MAP_H, 'm');
+  g[BRIDGE.y][BRIDGE.x] = 'b';
+
+  // Paths
+  fill(1, 12, RIVER_X - 1, 1, '=');
+  fill(12, 3, 1, 9, '=');
+  fill(17, 6, 1, 6, '=');
+  fill(10, 3, 1, 1, '=');
+  fill(11, 3, 1, 1, '=');
+  fill(14, 13, 1, 2, '=');
+
+  fill(FIELD.x, FIELD.y, FIELD.w, FIELD.h, 'P');
+  fill(POND.x, POND.y, POND.w, POND.h, 'w');
+  fill(PEN.x, PEN.y, PEN.w, PEN.h, 'N');
+
+  for (const p of PROPS) {
+    if (p.kind === 'sign') continue;
+    fill(p.x, p.y, p.w, p.h, '#');
+  }
+  g[PROPS.find((p) => p.kind === 'sign')!.y][27] = 'm';
+
+  // A few trees inside the farm for shade and depth
+  for (const [x, y] of [
+    [8, 2], [13, 2], [25, 7], [24, 11], [2, 18 - 1], [12, 17], [17, 16], [25, 16], [1, 9], [20, 8], [7, 12 - 1],
+  ]) {
+    if (g[y][x] === '.' || g[y][x] === 'f') g[y][x] = 'T';
+  }
+  return g;
+}
+
+const SOLID = new Set<Ground>(['T', 'w', 'r', '#', 'b']);
+
+export function isSolid(g: Ground[][], tx: number, ty: number) {
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
+  return SOLID.has(g[ty][tx]);
+}

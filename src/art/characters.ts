@@ -1,0 +1,286 @@
+import Phaser from 'phaser';
+import { C } from './palette';
+
+/**
+ * Player characters: original animal-folk farmers, drawn from simple shapes.
+ * Each one is drawn into a Graphics object inside a 96 x 96 box with the feet
+ * at (48, 88). Callers scale the Graphics to the size they need.
+ */
+
+export type CritterKind = 'bunny' | 'fox' | 'hedgehog' | 'frog';
+export type Dir = 'down' | 'up' | 'side';
+
+export interface Critter {
+  kind: CritterKind;
+  name: string;
+  body: number;
+  belly: number;
+  dark: number;
+  accent: number;
+}
+
+export const CRITTERS: Critter[] = [
+  { kind: 'bunny', name: 'Bunny', body: 0xf3e6d4, belly: 0xfffaf2, dark: 0xc9b49a, accent: 0xf4a9bb },
+  { kind: 'fox', name: 'Fox', body: 0xe98a3f, belly: 0xfff4e4, dark: 0xb85f22, accent: 0x3a2a1a },
+  { kind: 'hedgehog', name: 'Hedgehog', body: 0xe0bd92, belly: 0xf6e3c8, dark: 0x6b4a2f, accent: 0x5b3d27 },
+  { kind: 'frog', name: 'Frog', body: 0x7cc35a, belly: 0xeaf7cf, dark: 0x4f8f37, accent: 0xeaf7cf },
+];
+
+/** Scarf colours. Each player picks one so everyone can spot themselves on a shared farm. */
+export const SCARVES = [0xe0533d, 0x3d7fe0, 0xe8b52f, 0x9a5ee0, 0x2fa58a, 0xf07fb0];
+
+/** The box the art is drawn in, and where the feet are. */
+export const BOX = 96;
+export const FEET = { x: 48, y: 88 };
+
+type G = Phaser.GameObjects.Graphics;
+
+function spikes(g: G, cx: number, cy: number, rOut: number, rIn: number, n: number, from = 0, to = Math.PI * 2) {
+  const pts: { x: number; y: number }[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = from + ((to - from) * i) / n;
+    const r = i % 2 ? rIn : rOut;
+    pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+  }
+  pts.push({ x: cx, y: cy });
+  g.fillPoints(pts as Phaser.Math.Vector2[], true);
+}
+
+/**
+ * Draw one critter. `frame` 0 or 1 alternates the feet while walking.
+ * 'side' faces right: flip the Graphics on x for left.
+ */
+export function drawCritter(g: G, c: Critter, scarf: number, dir: Dir, frame: number) {
+  g.clear();
+  const step = frame ? 4 : -4;
+  const side = dir === 'side';
+  const back = dir === 'up';
+
+  // Shadow
+  g.fillStyle(C.shadow, 0.18);
+  g.fillEllipse(48, 88, 50, 14);
+
+  // Feet
+  g.fillStyle(c.dark, 1);
+  if (side) {
+    g.fillEllipse(42 + step, 84, 16, 10);
+    g.fillEllipse(56 - step, 84, 16, 10);
+  } else {
+    g.fillEllipse(38, 84 + step / 2, 16, 10);
+    g.fillEllipse(58, 84 - step / 2, 16, 10);
+  }
+
+  // Fox tail sits behind the body
+  if (c.kind === 'fox' && !back) {
+    g.fillStyle(c.body, 1);
+    if (side) {
+      g.fillEllipse(22, 64, 30, 16);
+      g.fillStyle(c.belly, 1);
+      g.fillEllipse(11, 62, 12, 10);
+    } else {
+      g.fillEllipse(72, 70, 22, 14);
+      g.fillStyle(c.belly, 1);
+      g.fillEllipse(80, 68, 9, 8);
+    }
+  }
+
+  // Hedgehog spikes behind head and body
+  if (c.kind === 'hedgehog') {
+    g.fillStyle(c.dark, 1);
+    if (side) spikes(g, 42, 52, 36, 26, 22, Math.PI * 0.55, Math.PI * 1.85);
+    else spikes(g, 48, 50, 36, 27, 24, Math.PI * 0.9, Math.PI * 2.1);
+  }
+
+  // Body
+  g.fillStyle(c.body, 1);
+  g.fillEllipse(48, 68, 44, 40);
+  if (!back) {
+    g.fillStyle(c.belly, 1);
+    if (side) g.fillEllipse(56, 70, 18, 24);
+    else g.fillEllipse(48, 72, 26, 24);
+  }
+
+  // Scarf
+  g.fillStyle(scarf, 1);
+  g.fillEllipse(48, 53, 40, 12);
+  if (!back) {
+    g.fillRoundedRect(side ? 36 : 54, 52, 8, 14, 3);
+  } else {
+    g.fillRoundedRect(44, 52, 8, 12, 3);
+  }
+
+  // Ears
+  if (c.kind === 'bunny') {
+    const ears = side ? [43, 52] : [40, 56];
+    ears.forEach((x, i) => {
+      g.fillStyle(c.body, 1);
+      g.fillEllipse(x, 15 + i * (side ? 2 : 0), 12, 32);
+      if (!back) {
+        g.fillStyle(c.accent, 1);
+        g.fillEllipse(x, 16 + i * (side ? 2 : 0), 6, 22);
+      }
+    });
+  }
+  if (c.kind === 'fox') {
+    g.fillStyle(c.body, 1);
+    if (side) {
+      g.fillTriangle(40, 30, 46, 6, 58, 26);
+      g.fillStyle(c.accent, 1);
+      g.fillTriangle(43, 16, 46, 6, 50, 14);
+    } else {
+      g.fillTriangle(30, 32, 33, 6, 47, 24);
+      g.fillTriangle(66, 32, 63, 6, 49, 24);
+      g.fillStyle(c.accent, 1);
+      g.fillTriangle(31, 14, 33, 6, 37, 12);
+      g.fillTriangle(65, 14, 63, 6, 59, 12);
+    }
+  }
+
+  // Head
+  const hx = side ? 50 : 48;
+  g.fillStyle(c.body, 1);
+  g.fillCircle(hx, 38, 19);
+
+  // Frog eye bumps
+  if (c.kind === 'frog') {
+    g.fillStyle(c.body, 1);
+    if (side) g.fillCircle(55, 23, 9);
+    else {
+      g.fillCircle(39, 24, 9);
+      g.fillCircle(57, 24, 9);
+    }
+  }
+
+  if (back) return;
+
+  // Face
+  const eye = C.ink;
+  if (side) {
+    if (c.kind === 'fox' || c.kind === 'hedgehog') {
+      g.fillStyle(c.kind === 'fox' ? c.belly : 0xf0dcc0, 1);
+      g.fillEllipse(62, 44, 18, 13);
+    }
+    if (c.kind === 'frog') {
+      g.fillStyle(C.white, 1);
+      g.fillCircle(56, 22, 6);
+      g.fillStyle(eye, 1);
+      g.fillCircle(58, 22, 3);
+      g.lineStyle(2, eye, 1);
+      g.beginPath();
+      g.arc(60, 42, 7, 0.2, 1.6);
+      g.strokePath();
+    } else {
+      g.fillStyle(eye, 1);
+      g.fillCircle(58, 36, 3);
+      g.fillStyle(c.kind === 'bunny' ? 0xe5899e : eye, 1);
+      g.fillCircle(69, 42, 2.6);
+    }
+    g.fillStyle(0xf07882, 0.45);
+    g.fillCircle(54, 45, 4);
+    return;
+  }
+
+  if (c.kind === 'fox' || c.kind === 'hedgehog') {
+    g.fillStyle(c.kind === 'fox' ? c.belly : 0xf0dcc0, 1);
+    g.fillEllipse(48, 46, 22, 14);
+  }
+  if (c.kind === 'frog') {
+    g.fillStyle(C.white, 1);
+    g.fillCircle(39, 23, 6);
+    g.fillCircle(57, 23, 6);
+    g.fillStyle(eye, 1);
+    g.fillCircle(39, 24, 3);
+    g.fillCircle(57, 24, 3);
+    g.lineStyle(2, eye, 1);
+    g.beginPath();
+    g.arc(48, 40, 8, 0.35, Math.PI - 0.35);
+    g.strokePath();
+  } else {
+    g.fillStyle(eye, 1);
+    g.fillCircle(41, 37, 3);
+    g.fillCircle(55, 37, 3);
+    g.fillStyle(c.kind === 'bunny' ? 0xe5899e : eye, 1);
+    g.fillCircle(48, 43, c.kind === 'bunny' ? 2.6 : 3);
+  }
+  g.fillStyle(0xf07882, 0.45);
+  g.fillCircle(36, 44, 4);
+  g.fillCircle(60, 44, 4);
+}
+
+/**
+ * A critter you can place in the world. Wraps a Graphics object and only
+ * redraws when its direction or walk frame changes.
+ */
+export class CritterSprite {
+  readonly g: G;
+  private dir: Dir = 'down';
+  private left = false;
+  private frame = 0;
+  private walkT = 0;
+  private bob = 0;
+
+  constructor(
+    scene: Phaser.Scene,
+    public x: number,
+    public y: number,
+    public critter: Critter,
+    public scarf: number,
+    /** On-screen width of the 96 box, in world units. */
+    public size: number,
+  ) {
+    this.g = scene.add.graphics();
+    this.redraw();
+    this.place();
+  }
+
+  setLook(critter: Critter, scarf: number) {
+    this.critter = critter;
+    this.scarf = scarf;
+    this.redraw();
+  }
+
+  /** Update facing and walk animation from a movement vector (any length). */
+  move(dx: number, dy: number, dtSec: number) {
+    const moving = Math.abs(dx) + Math.abs(dy) > 0.001;
+    let dir = this.dir;
+    let left = this.left;
+    if (moving) {
+      if (Math.abs(dx) > Math.abs(dy)) {
+        dir = 'side';
+        left = dx < 0;
+      } else dir = dy < 0 ? 'up' : 'down';
+      this.walkT += dtSec * 8;
+    } else this.walkT = 0;
+    const frame = Math.floor(this.walkT) % 2;
+    this.bob = moving ? Math.abs(Math.sin(this.walkT * Math.PI)) * 3 : 0;
+    if (dir !== this.dir || left !== this.left || frame !== this.frame) {
+      this.dir = dir;
+      this.left = left;
+      this.frame = frame;
+      this.redraw();
+    }
+    this.place();
+  }
+
+  face(dir: Dir, left = false) {
+    this.dir = dir;
+    this.left = left;
+    this.redraw();
+  }
+
+  redraw() {
+    drawCritter(this.g, this.critter, this.scarf, this.dir, this.frame);
+  }
+
+  place() {
+    const s = this.size / BOX;
+    const flip = this.dir === 'side' && this.left ? -1 : 1;
+    this.g.setScale(s * flip, s);
+    this.g.setPosition(this.x - FEET.x * s * flip, this.y - FEET.y * s - this.bob);
+    this.g.setDepth(this.y);
+  }
+
+  destroy() {
+    this.g.destroy();
+  }
+}
