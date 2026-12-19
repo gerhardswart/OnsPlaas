@@ -6,7 +6,7 @@ import { drawGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, dr
 import { drawDrop, drawCan, drawSeedBag, drawScythe } from '../art/icons';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks } from '../world/map';
 import { loadLook } from '../save';
-import { store, ActResult } from '../game/store';
+import { store, ActResult, EMOTES, EMOTE_MS } from '../game/store';
 import { sfx, unlockAudio } from '../sfx';
 import type { UIScene } from './UIScene';
 import type { Member } from '../net/remote';
@@ -23,6 +23,9 @@ interface Other {
   held: Phaser.GameObjects.Graphics;
   heldCode: string;
   heldSig: string;
+  /** The emoji bubble above their head, and the time of the emoji it shows. */
+  bubble: Phaser.GameObjects.Container | null;
+  emoteAt: number;
 }
 
 const T = TILE;
@@ -65,6 +68,7 @@ interface PlotView {
 /** The shared farm: walk, plant, water, harvest, fish and visit the Wish board. */
 export class FarmScene extends Phaser.Scene {
   private stepT = 0;
+  private myBubble: Phaser.GameObjects.Container | null = null;
   private stepLeft = false;
   private ground!: Ground[][];
   private player!: CritterSprite;
@@ -196,6 +200,12 @@ export class FarmScene extends Phaser.Scene {
     this.scale.on('resize', onResize);
     const onMembers = () => this.syncOthers();
     store.on('members', onMembers);
+    const onEmote = (e: string) => {
+      this.myBubble = this.emoteBubble(this.myBubble, e);
+      sfx.pop();
+    };
+    store.on('emote', onEmote);
+    this.events.once('shutdown', () => store.off('emote', onEmote));
     this.syncOthers();
     this.events.once('shutdown', () => {
       this.scale.off('resize', onResize);
@@ -259,13 +269,22 @@ export class FarmScene extends Phaser.Scene {
       if (!o) {
         const sprite = new CritterSprite(this, tx, ty, crit, scarf, T * 1.15);
         const tag = this.makeTag(m);
-        this.others.set(m.uid, { sprite, tag, tx, ty, look, held: this.add.graphics(), heldCode: m.pos!.t ?? '', heldSig: '' });
+        // An emoji from before they came into view is old news
+        this.others.set(m.uid, { sprite, tag, tx, ty, look, held: this.add.graphics(), heldCode: m.pos!.t ?? '', heldSig: '', bubble: null, emoteAt: m.emote?.at ?? 0 });
         sprite.g.setAlpha(0);
         this.tweens.add({ targets: [sprite.g, tag], alpha: 1, duration: 400 });
       } else {
         o.tx = tx;
         o.ty = ty;
         o.heldCode = m.pos!.t ?? '';
+        const em = m.emote;
+        if (em && em.at !== o.emoteAt) {
+          o.emoteAt = em.at;
+          if (EMOTES.includes(em.e) && Math.abs(store.now() - em.at) < EMOTE_MS) {
+            o.bubble = this.emoteBubble(o.bubble, em.e);
+            sfx.pop();
+          }
+        }
         if (o.look !== look) {
           o.look = look;
           o.sprite.setLook(crit, scarf);
@@ -299,6 +318,7 @@ export class FarmScene extends Phaser.Scene {
     o.sprite.destroy();
     o.tag.destroy();
     o.held.destroy();
+    o.bubble?.destroy();
   }
 
   /** Walk each family member smoothly toward the last spot their device shared. */
@@ -324,6 +344,7 @@ export class FarmScene extends Phaser.Scene {
       sp.move(mx, my, dt);
       o.tag.setPosition(sp.x, sp.y - T * 1.05).setDepth(sp.y + 1);
       this.drawOtherHeld(o);
+      o.bubble?.setPosition(sp.x, sp.y - T * 1.55).setDepth(10001 + sp.y);
     }
   }
 
@@ -469,6 +490,34 @@ export class FarmScene extends Phaser.Scene {
     // The scythe is drawn with its blade to the left, so flip it to point away from the farmer
     const flip = (side < 0 ? -1 : 1) * (tool === 'scythe' ? -1 : 1);
     this.held.setPosition(hx, hy).setScale(flip, 1).setDepth(f.y < 0 ? this.player.y - 1 : this.player.y + 1);
+  }
+
+  /** A speech bubble with an emoji, popping up over a farmer and fading after a few seconds. */
+  private emoteBubble(old: Phaser.GameObjects.Container | null, e: string) {
+    old?.destroy();
+    const c = this.add.container(0, 0);
+    const g = this.add.graphics();
+    const w = 40;
+    const h = 34;
+    g.fillStyle(0x000000, 0.15);
+    g.fillRoundedRect(-w / 2, -h + 2, w, h, 12);
+    g.fillStyle(0xffffff, 0.97);
+    g.fillRoundedRect(-w / 2, -h, w, h, 12);
+    g.fillTriangle(-6, -1, 6, -1, 0, 8);
+    const t = this.add
+      .text(0, -h / 2, e, { fontFamily: FONT, fontSize: '22px', resolution: DPR * 2.5 })
+      .setOrigin(0.5);
+    c.add([g, t]);
+    c.setScale(0.3);
+    this.tweens.add({ targets: c, scale: 1, duration: 220, ease: 'Back.Out' });
+    this.tweens.add({
+      targets: c,
+      alpha: 0,
+      delay: EMOTE_MS - 500,
+      duration: 500,
+      onComplete: () => c.destroy(),
+    });
+    return c;
   }
 
   /** Another farmer's seed bag, can or scythe, in their hand. */
@@ -744,6 +793,7 @@ export class FarmScene extends Phaser.Scene {
       }
     } else this.stepT = 0.08;
     this.drawHeld(time);
+    this.myBubble?.setPosition(this.player.x, this.player.y - T * 1.25).setDepth(10001 + this.player.y);
     this.walkOverField();
     store.sendPos({ x: this.player.x / T, y: this.player.y / T });
     this.updateOthers(dt);

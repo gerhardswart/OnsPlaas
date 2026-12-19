@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { C, hex } from '../art/palette';
 import { button, text, u } from '../ui';
-import { DPR } from '../config';
-import { store } from '../game/store';
+import { DPR, FONT } from '../config';
+import { store, EMOTES } from '../game/store';
 import { canFill, FarmState, WATER_MAX, stillNeeds, projectReady } from '../game/state';
 import { PROJECTS, ProjectId } from '../game/projects';
 import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER } from '../game/items';
@@ -54,6 +54,7 @@ const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', 
 export class UIScene extends Phaser.Scene {
   private hud!: Phaser.GameObjects.Container;
   private invite: Phaser.GameObjects.Container | null = null;
+  private picker: Phaser.GameObjects.Container | null = null;
   private inviteKey = '';
   private panel?: Phaser.GameObjects.Container;
   private panelKind: PanelKind | null = null;
@@ -87,6 +88,8 @@ export class UIScene extends Phaser.Scene {
     const onLive = () => this.buildInvite();
     store.on('live', onLive);
     const onResize = () => {
+      this.picker?.destroy();
+      this.picker = null;
       this.buildHud();
       this.buildInvite(true);
       if (this.panelKind) this.open(this.panelKind);
@@ -335,11 +338,64 @@ export class UIScene extends Phaser.Scene {
       return [g];
     }, () => this.open('wishes'), store.anyWishReady() ? '!' : undefined));
 
+    // Emoji button above the storehouse: show a feeling over your farmer's head
+    const emoY = by - r * 2 - u(30);
+    c.add(this.roundButton(storeX, emoY, r * 0.82, 'Say hi', () => {
+      const t = this.add.text(storeX, emoY, '😀', { fontFamily: FONT, fontSize: `${Math.round(r * 0.95)}px`, resolution: 2 }).setOrigin(0.5);
+      return [t];
+    }, () => this.togglePicker(storeX, emoY - r * 0.82 - u(10)), undefined, !!this.picker));
+
     const projX = wishX - r * 2 - u(16);
     c.add(this.roundButton(projX, by, r, 'Projects', (g) => {
       drawProjectIcon(g, projX, by, r);
       return [];
     }, () => this.open('projects'), canGiveAny(s) ? '!' : undefined));
+  }
+
+  /** A small pop-up of emojis above the emoji button. Tap one to show it to the family. */
+  private togglePicker(rx: number, bottom: number) {
+    if (this.picker) {
+      this.closePicker();
+      return;
+    }
+    const cols = 4;
+    const cell = u(54);
+    const pad = u(10);
+    const w = cols * cell + pad * 2;
+    const rows = Math.ceil(EMOTES.length / cols);
+    const h = rows * cell + pad * 2;
+    const x0 = Math.min(this.scale.width - u(8) - w, rx + u(30) - w);
+    const y0 = bottom - h;
+    const c = this.add.container(0, 0).setDepth(40);
+    this.picker = c;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.18);
+    g.fillRoundedRect(x0, y0 + u(4), w, h, u(18));
+    g.fillStyle(C.cream, 1);
+    g.fillRoundedRect(x0, y0, w, h, u(18));
+    // Swallow taps on the card so the farmer does not walk there
+    const back = this.add.zone(x0 + w / 2, y0 + h / 2, w, h).setInteractive();
+    c.add([g, back]);
+    EMOTES.forEach((e, i) => {
+      const cx = x0 + pad + (i % cols) * cell + cell / 2;
+      const cy = y0 + pad + Math.floor(i / cols) * cell + cell / 2;
+      const t = this.add.text(cx, cy, e, { fontFamily: FONT, fontSize: `${Math.round(cell * 0.6)}px`, resolution: 2 }).setOrigin(0.5);
+      const hit = this.add.zone(cx, cy, cell, cell).setInteractive({ useHandCursor: true });
+      hit.on('pointerup', () => {
+        unlockAudio();
+        store.emote(e);
+        this.closePicker();
+      });
+      c.add([t, hit]);
+    });
+    this.buildHud();
+  }
+
+  private closePicker() {
+    if (!this.picker) return;
+    this.picker.destroy();
+    this.picker = null;
+    this.buildHud();
   }
 
   /** A round HUD button with a picture, a caption under it and an optional badge. */
@@ -408,6 +464,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private open(kind: PanelKind) {
+    if (this.picker) this.closePicker();
     this.panel?.destroy();
     this.panelKind = kind;
     const W = this.scale.width;

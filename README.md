@@ -16,7 +16,8 @@ with a **Join** button, and the one who started presses Start:
 runs for 2 minutes with a live scoreboard (everyone keeps their fish, plus a family bonus),
 **Animal Round-up** together has every farmer herding the same animals, and **Kitchen Rush**
 together passes the pot around: each player does one step of the recipe. On the farm you see
-what each family member is holding, and walking has soft footsteps.
+what each family member is holding, and walking has soft footsteps. The **Say hi** button
+shows an emoji over your farmer's head for everyone on the farm.
 
 Phase 3 added Harvest Rush, Kitchen Rush, Animal Round-up, family projects (the bridge and
 the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined

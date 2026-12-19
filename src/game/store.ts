@@ -39,6 +39,11 @@ export type ActResult = { ok: boolean; msg: string; kind?: 'plant' | 'water' | '
 type Op = (s: FarmState, now: number) => unknown;
 export type Tool = 'seeds' | 'can' | 'scythe' | null;
 
+/** The emojis a farmer can show: friendly, and short enough for a bubble. */
+export const EMOTES = ['👋', '😀', '😂', '❤️', '👍', '😮', '🎉', '😴'];
+/** How long an emoji bubble stays up (ms). */
+export const EMOTE_MS = 3500;
+
 class Store extends Phaser.Events.EventEmitter {
   s: FarmState;
   remote: Remote | null = null;
@@ -197,6 +202,18 @@ class Store extends Phaser.Events.EventEmitter {
     if (!this.remote.setPos(r)) return;
     this.lastPos = r;
     this.lastPosAt = t;
+  }
+
+  private lastEmote = 0;
+
+  /** Show an emoji above this farmer. Everyone on the farm sees it for a few seconds. */
+  emote(e: string) {
+    if (!EMOTES.includes(e)) return;
+    const t = Date.now();
+    if (t - this.lastEmote < 700) return;
+    this.lastEmote = t;
+    this.emit('emote', e);
+    this.remote?.setEmote(e, this.now());
   }
 
   /** Family members on the farm right now, other than this player. */
