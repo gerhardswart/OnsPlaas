@@ -115,7 +115,7 @@ export class TitleScene extends Phaser.Scene {
       this.scene.start('Farm');
     }, { w: Math.min(280, cssW - 48), size: compact ? 19 : 22 });
 
-    text(this, W / 2, H - u(compact ? 10 : 22), 'Art preview · Phase 0', 13, hex(0x2f5d3a), 500).setOrigin(0.5, 1);
+    text(this, W / 2, H - u(compact ? 10 : 22), 'Phase 1 · farming on this device', 13, hex(0x2f5d3a), 500).setOrigin(0.5, 1);
 
     this.refresh();
   }

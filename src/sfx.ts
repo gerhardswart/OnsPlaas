@@ -1,0 +1,43 @@
+import { settings } from './settings';
+
+/** Tiny synthesised sound effects. No audio files to download. */
+let ctx: AudioContext | null = null;
+
+/** Browsers only allow sound after a tap, so call this from the first tap. */
+export function unlockAudio() {
+  try {
+    ctx ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+    if (ctx.state === 'suspended') void ctx.resume();
+  } catch {
+    ctx = null;
+  }
+}
+
+function tone(freq: number, dur = 0.1, type: OscillatorType = 'sine', vol = 0.08, delay = 0, slideTo?: number) {
+  if (!ctx || !settings.sound) return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ctx.destination);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
+export const sfx = {
+  tap: () => tone(660, 0.06, 'triangle', 0.05),
+  plant: () => { tone(320, 0.08, 'triangle'); tone(420, 0.1, 'triangle', 0.06, 0.06); },
+  water: () => tone(900, 0.25, 'sine', 0.05, 0, 400),
+  harvest: () => { tone(660, 0.1); tone(880, 0.14, 'sine', 0.07, 0.08); },
+  refill: () => { tone(300, 0.3, 'sine', 0.05, 0, 700); },
+  nope: () => tone(220, 0.15, 'triangle', 0.06),
+  splash: () => tone(500, 0.3, 'sine', 0.05, 0, 120),
+  bite: () => { tone(880, 0.07, 'square', 0.04); tone(990, 0.07, 'square', 0.04, 0.09); },
+  catch: () => [523, 659, 784].forEach((f, i) => tone(f, 0.16, 'triangle', 0.07, i * 0.08)),
+  wish: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.07, i * 0.1)),
+  away: () => tone(400, 0.3, 'sine', 0.05, 0, 200),
+};

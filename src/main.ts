@@ -4,7 +4,9 @@ import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
 import { FarmScene } from './scenes/FarmScene';
 import { UIScene } from './scenes/UIScene';
+import { FishingScene } from './scenes/FishingScene';
 import { registerServiceWorker } from './pwa';
+import { store } from './game/store';
 
 async function start() {
   // Wait briefly for the Fredoka font so text is drawn in it from the first frame.
@@ -30,8 +32,11 @@ async function start() {
       zoom: 1 / DPR,
     },
     input: { activePointers: 3 },
-    scene: [BootScene, TitleScene, FarmScene, UIScene],
+    scene: [BootScene, TitleScene, FarmScene, UIScene, FishingScene],
   });
+
+  // Handy for testing from the browser console: onsPlaas.store.s shows the farm.
+  (window as unknown as { onsPlaas: unknown }).onsPlaas = { game, store };
 
   window.addEventListener('resize', () => {
     game.scale.resize(window.innerWidth * DPR, window.innerHeight * DPR);

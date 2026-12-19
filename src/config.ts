@@ -12,4 +12,6 @@ export const FONT = 'Fredoka, system-ui, sans-serif';
 /** Keys used for saving on this device (Phase 0/1). Phase 2 moves the farm online. */
 export const STORAGE = {
   player: 'onsplaas.player.v1',
+  farm: 'onsplaas.farm.v1',
+  settings: 'onsplaas.settings.v1',
 };
