@@ -573,10 +573,11 @@ class Store extends Phaser.Events.EventEmitter {
     return { ok: false, kind: 'info', msg: 'Growing…' };
   }
 
-  refillWater(): ActResult {
+  /** Fill the can. A tap on the well also puts the can in hand; walking past keeps the tool you hold. */
+  refillWater(takeCan = true): ActResult {
     const was = this.s.water;
     this.s.water = WATER_MAX;
-    this.tool = 'can';
+    if (takeCan) this.tool = 'can';
     this.changed();
     return { ok: true, kind: 'water', msg: was >= WATER_MAX ? 'The can is already full' : 'Watering can filled' };
   }
