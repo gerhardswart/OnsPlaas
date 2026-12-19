@@ -53,6 +53,82 @@ function step(pitch: number) {
   src.stop(t + 0.13);
 }
 
+/** A short puff of noise through a filter: leaves bursting, a soft thump. */
+function puff(freq: number, dur: number, vol: number) {
+  if (!ctx || !settings.sound) return;
+  const t = ctx.currentTime;
+  const len = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass';
+  f.frequency.value = freq;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(ctx.destination);
+  src.start(t);
+  src.stop(t + dur + 0.02);
+}
+
+// ---------- Music for Die Bos ----------
+
+/** Notes of a calm minor pentatonic scale (A minor), from low to high. */
+const SCALE = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25];
+
+type Tune = 'woods' | 'boss';
+let tune: Tune | null = null;
+let beatTimer: ReturnType<typeof setInterval> | undefined;
+let beat = 0;
+let note = 4;
+
+/** One beat of music: a wandering melody over a slow bass; faster and bolder while Christoffel is awake. */
+function playBeat() {
+  if (!tune || !ctx || !settings.sound || document.hidden) return;
+  const boss = tune === 'boss';
+  const bar = beat % 8;
+  // Bass: a soft low note every few beats (a steady pulse for the boss)
+  if (boss) {
+    if (beat % 2 === 0) tone(bar < 4 ? 110 : 98, 0.22, 'triangle', 0.045);
+  } else if (bar === 0 || bar === 4) {
+    tone(bar === 0 ? 110 : 82.41, 1.6, 'sine', 0.035);
+  }
+  // Melody: small steps up and down the scale, with rests so it stays calm
+  if (Math.random() < (boss ? 0.85 : 0.6)) {
+    note = Math.max(0, Math.min(SCALE.length - 1, note + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]));
+    const f = SCALE[note];
+    tone(f, boss ? 0.18 : 0.5, boss ? 'square' : 'triangle', boss ? 0.018 : 0.03);
+    if (!boss && bar === 7) tone(SCALE[Math.max(0, note - 2)], 0.6, 'sine', 0.02, 0.15);
+  }
+  // Now and then a bird sings in the woods
+  if (!boss && Math.random() < 0.08) {
+    const hi = 2200 + Math.random() * 900;
+    tone(hi, 0.07, 'sine', 0.018, 0, hi * 1.25);
+    tone(hi * 1.1, 0.07, 'sine', 0.016, 0.1, hi * 1.4);
+    if (Math.random() < 0.5) tone(hi * 0.95, 0.09, 'sine', 0.014, 0.22, hi * 1.2);
+  }
+  beat++;
+}
+
+export const music = {
+  /** Start (or switch to) a tune. Playing the tune that is already on changes nothing. */
+  play(t: Tune) {
+    if (tune === t) return;
+    tune = t;
+    clearInterval(beatTimer);
+    beat = 0;
+    beatTimer = setInterval(playBeat, t === 'boss' ? 300 : 560);
+  },
+  stop() {
+    tune = null;
+    clearInterval(beatTimer);
+    beatTimer = undefined;
+  },
+};
+
 export const sfx = {
   /** Soft footsteps; alternate `left` for a gentle left-right rhythm. */
   step: (left: boolean) => step((left ? 0.9 : 1.1) * (0.92 + Math.random() * 0.16)),
@@ -74,5 +150,15 @@ export const sfx = {
   swish: () => tone(1200, 0.12, 'triangle', 0.035, 0, 300),
   twang: () => { tone(220, 0.18, 'triangle', 0.05, 0, 330); tone(900, 0.06, 'sine', 0.02); },
   thud: () => tone(140, 0.08, 'square', 0.035, 0, 90),
+  /** A monster notices you: a little grumble. */
+  grr: () => tone(150, 0.18, 'sawtooth', 0.025, 0, 95),
+  /** A monster poofs into leaves. */
+  poof: () => { puff(1400, 0.25, 0.08); tone(700, 0.1, 'sine', 0.04, 0.05, 1200); },
+  /** Bumped by a monster. */
+  oof: () => { tone(260, 0.12, 'triangle', 0.06, 0, 160); puff(400, 0.1, 0.05); },
+  /** Christoffel wakes up: a deep, rumbling yawn-roar. */
+  roar: () => { tone(110, 0.9, 'sawtooth', 0.04, 0, 55); tone(82, 1.1, 'triangle', 0.05, 0.1, 50); puff(200, 0.8, 0.06); },
+  /** The woods are clear: a happy little tune. */
+  cleared: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.07, i * 0.13)),
   cluck: () => { tone(760, 0.05, 'square', 0.03); tone(640, 0.06, 'square', 0.03, 0.07); },
 };

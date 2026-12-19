@@ -15,7 +15,7 @@ import { WATER_MAX } from '../game/state';
 import { buildWoods, WOODS_PROPS, WOODS_AREAS } from '../world/woods';
 import { loadLook } from '../save';
 import { store, ActResult, EMOTES, EMOTE_MS, mapOf } from '../game/store';
-import { sfx, unlockAudio } from '../sfx';
+import { sfx, music, unlockAudio } from '../sfx';
 import { settings } from '../settings';
 import { u } from '../ui';
 import type { UIScene } from './UIScene';
@@ -268,9 +268,18 @@ export class FarmScene extends Phaser.Scene {
         net,
       );
       net?.start();
+      music.play('woods');
+      // The music rests while a mini game is open on top
+      const onPause = () => music.stop();
+      const onResume = () => this.mobs && !this.clearing && music.play(this.mobs.bossAwake ? 'boss' : 'woods');
+      this.events.on('pause', onPause);
+      this.events.on('resume', onResume);
       this.events.once('shutdown', () => {
         this.mobs?.destroy();
         net?.stop();
+        music.stop();
+        this.events.off('pause', onPause);
+        this.events.off('resume', onResume);
       });
     }
 
@@ -936,7 +945,7 @@ export class FarmScene extends Phaser.Scene {
     this.invuln = 1;
     this.sinceHit = 0;
     store.setHealth(store.health - m.def.bump);
-    sfx.nope();
+    sfx.oof();
     this.cameras.main.shake(120, 0.004);
     const a = Math.atan2(this.player.y - m.y, this.player.x - m.x);
     for (let i = 0; i < 6; i++) {
@@ -1022,7 +1031,8 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private bossWakes() {
-    sfx.caw();
+    sfx.roar();
+    music.play('boss');
     this.cameras.main.shake(700, 0.008);
     this.ui.banner('Christoffel is wakker!');
   }
@@ -1030,7 +1040,8 @@ export class FarmScene extends Phaser.Scene {
   /** Christoffel is beaten: celebrate, then everyone in the woods goes home and the woods reset. */
   private woodsCleared() {
     this.clearing = true;
-    sfx.wish();
+    music.stop();
+    sfx.cleared();
     store.setHealth(store.maxHealth);
     store.remote?.post('helped clear Die Bos: Christoffel is beaten!');
     this.ui.banner('Die Bos is skoon!', 2400);
@@ -1400,6 +1411,8 @@ export class FarmScene extends Phaser.Scene {
       this.mobs.update(dt, { x: this.player.x, y: this.player.y, safe: this.fainted || this.clearing || this.switching }, others);
       this.heal(dt);
       this.flyArrows(dt);
+      // Calm music, or the boss tune once Christoffel is up (also when arriving after he woke)
+      if (!this.clearing && !this.switching) music.play(this.mobs.bossAwake ? 'boss' : 'woods');
     }
     this.autoAttack(dt);
     this.checkExit();
