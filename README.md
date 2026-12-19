@@ -26,7 +26,8 @@ moves run out. Big groups make special blocks: a group of four makes a row or co
 that clears the pieces around it, and seven or more makes a sun that clears every piece of one kind. A special block
 goes off when a group is cleared right next to it, when it is tapped or swapped, or when another blast hits it.
 Every 10 crops cleared puts one in the family storehouse (up to 4 of each), and filling the order adds 2 of each crop
-in it. Running out of moves is not losing: you keep what you gathered.
+in it. Running out of moves is not losing: you keep what you gathered. Crop Swap has its own light tune and sounds for swaps,
+matches (climbing higher with each chain), blasts, bombs, the sun and a fanfare for a filled order.
 
 **Die Bos, the woods.** Follow the farm path off the left edge to walk into the woods,
 and follow it off the right edge of the woods to go home. You see the family members who are on
