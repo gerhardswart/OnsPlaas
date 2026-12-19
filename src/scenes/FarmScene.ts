@@ -6,6 +6,8 @@ import { drawGround, drawWoodsGround, drawPenFence, drawTree, drawProp, drawCrop
 import { drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
 import { WEAPONS, WeaponKind, isWeapon, ARROW_SPEED } from '../game/weapons';
 import { WoodsMonsters, Mob } from './woodsMonsters';
+import { WildsNet } from '../net/wilds';
+import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { itemName, ItemId } from '../game/items';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
@@ -35,6 +37,8 @@ interface Other {
   emoteAt: number;
   /** Their latest attack, as shared ("s12:24.5:14.4"), so each one plays once. */
   atk: string;
+  /** Their hearts in the woods (0: fainted, so monsters leave them alone). */
+  hp: number | null;
 }
 
 /** Something a farmer can hit in the woods. For now only the practice dummy. */
@@ -236,13 +240,24 @@ export class FarmScene extends Phaser.Scene {
     if (this.onFarm) this.buildFarmBits();
     else {
       for (const a of WOODS_AREAS) this.label(a.name, a.x * T, a.y * T);
-      this.mobs = new WoodsMonsters(this, this.ground, {
-        bump: (m) => this.bumped(m),
-        beaten: (m) => this.beaten(m),
-        bossWakes: () => this.bossWakes(),
-        cleared: () => this.woodsCleared(),
+      // On a family farm the monsters are shared through the database
+      const net = store.remote ? new WildsNet(store.remote) : null;
+      this.mobs = new WoodsMonsters(
+        this,
+        this.ground,
+        {
+          bump: (m) => this.bumped(m),
+          beaten: (m) => this.beaten(m),
+          bossWakes: () => this.bossWakes(),
+          cleared: () => this.woodsCleared(),
+        },
+        net,
+      );
+      net?.start();
+      this.events.once('shutdown', () => {
+        this.mobs?.destroy();
+        net?.stop();
       });
-      this.events.once('shutdown', () => this.mobs?.destroy());
     }
 
     const look = loadLook();
@@ -425,13 +440,14 @@ export class FarmScene extends Phaser.Scene {
         const sprite = new CritterSprite(this, tx, ty, crit, scarf, T * 1.15);
         const tag = this.makeTag(m);
         // An emoji from before they came into view is old news
-        this.others.set(m.uid, { sprite, tag, tx, ty, look, held: this.add.graphics(), heldCode: m.pos!.t ?? '', heldSig: '', bubble: null, emoteAt: m.emote?.at ?? 0, atk: m.pos!.a ?? '' });
+        this.others.set(m.uid, { sprite, tag, tx, ty, look, held: this.add.graphics(), heldCode: m.pos!.t ?? '', heldSig: '', bubble: null, emoteAt: m.emote?.at ?? 0, atk: m.pos!.a ?? '', hp: m.pos!.h ?? null });
         sprite.g.setAlpha(0);
         this.tweens.add({ targets: [sprite.g, tag], alpha: 1, duration: 400 });
       } else {
         o.tx = tx;
         o.ty = ty;
         o.heldCode = m.pos!.t ?? '';
+        o.hp = m.pos!.h ?? null;
         const tagText = this.tagText(m);
         if (o.tag.text !== tagText) o.tag.setText(tagText);
         const a = m.pos!.a ?? '';
@@ -994,7 +1010,7 @@ export class FarmScene extends Phaser.Scene {
     this.ui.banner('Die Bos is skoon!', 2400);
     [3, 2, 1].forEach((n, i) => this.time.delayedCall(2600 + i * 900, () => this.ui.banner(`Home in ${n}…`, 900)));
     this.time.delayedCall(2600 + 3 * 900, () => {
-      WoodsMonsters.resetRound();
+      this.mobs?.resetRound();
       this.goMap('farm', true);
     });
   }
@@ -1340,7 +1356,8 @@ export class FarmScene extends Phaser.Scene {
     this.myBubble?.setPosition(this.player.x, this.player.y - T * 1.25).setDepth(10001 + this.player.y);
     this.walkOverField();
     if (this.mobs) {
-      this.mobs.update(dt, this.player, this.fainted || this.clearing || this.switching);
+      const others = [...this.others.values()].map((o) => ({ x: o.sprite.x, y: o.sprite.y, safe: o.hp === 0 || inCampAt(o.sprite.x, o.sprite.y) }));
+      this.mobs.update(dt, { x: this.player.x, y: this.player.y, safe: this.fainted || this.clearing || this.switching }, others);
       this.heal(dt);
       this.flyArrows(dt);
     }
@@ -1397,4 +1414,11 @@ function fmt(sec: number) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return m ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
+}
+
+/** Is this spot (world units) inside the safe camp in the woods? */
+function inCampAt(x: number, y: number) {
+  const tx = Math.floor(x / T);
+  const ty = Math.floor(y / T);
+  return tx >= CAMP.x && ty >= CAMP.y && tx < CAMP.x + CAMP.w && ty < CAMP.y + CAMP.h;
 }

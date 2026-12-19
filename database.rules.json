@@ -21,6 +21,9 @@
         },
         "live": {
           ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/)"
+        },
+        "wilds": {
+          ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/)"
         }
       }
     }

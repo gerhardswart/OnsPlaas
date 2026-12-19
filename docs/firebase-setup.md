@@ -20,6 +20,9 @@ What the rules allow:
 - Each player can only change their own name and look.
 - Family members can write the live game session (`live`), used for games together.
   (Added in Phase 4: publish the rules again if you set them up before.)
+- Family members can write the shared woods (`wilds`): the monsters of Die Bos.
+  (Added with the shared monsters: publish the rules again. Until then each player
+  fights their own monsters.)
 
 ## Data layout
 
@@ -28,6 +31,7 @@ farms/{CODE}/farm      plots, storehouse, wishes, hearts (shared, changed in tra
 farms/{CODE}/feed      noticeboard lines
 farms/{CODE}/members   who plays on this farm, who is on it right now, and where they stand
 farms/{CODE}/live      the game the family is playing together right now, if any
+farms/{CODE}/wilds     Die Bos: the round, monster health and positions, who moves them
 ```
 
 Each player's chosen seed and watering can are kept on their own device.

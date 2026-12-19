@@ -28,8 +28,9 @@ weak and slow but reaches far). Practise on the dummy in Die Kamp; the family se
 arrows. Monsters (Doringbol, Distelspringer and Knorstomp) chase you when you come near; a bump costs a
 heart, hearts come back slowly or all at once by the campfire, and with no hearts left you faint and wake
 up at the campfire, keeping everything. Beaten monsters drop a random item into the storehouse. Beat them
-all and Christoffel wakes up in Die Grot; beat him and everyone goes home while the woods reset. (For now
-each player has their own monsters; sharing them with the family comes next.)
+all and Christoffel wakes up in Die Grot; beat him and everyone goes home while the woods reset. On a family
+farm the whole family fights the same monsters: hits add up, a beaten monster is gone for everyone and
+its loot lands once, and Christoffel's defeat sends everyone in the woods home together.
 
 Phase 3 added Harvest Rush, Kitchen Rush, Animal Round-up, family projects (the bridge and
 the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined

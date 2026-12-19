@@ -5,11 +5,14 @@ import { drawMob, drawHpBar } from '../art/monsters';
 import { Ground, isSolid, MAP_W, MAP_H } from '../world/map';
 import { CAMP } from '../world/woods';
 import { MobKind, MobDef, SPAWNS, BOSS_HOME, spawnCount, tuned } from '../game/monsters';
-import { settings } from '../settings';
+import { settings, Difficulty } from '../settings';
+import type { WildsNet } from '../net/wilds';
 
 const T = TILE;
 
 type Mode = 'sleep' | 'wander' | 'chase' | 'home' | 'flee' | 'rest' | 'lunge';
+/** Modes as numbers, for sharing positions in the database. */
+const MODES: Mode[] = ['sleep', 'wander', 'chase', 'home', 'flee', 'rest', 'lunge'];
 
 export interface Mob {
   id: string;
@@ -20,6 +23,9 @@ export interface Mob {
   y: number;
   hx: number;
   hy: number;
+  /** Where the host last put it (only used on devices that are not moving the monsters). */
+  tx: number;
+  ty: number;
   hp: number;
   mode: Mode;
   modeT: number;
@@ -35,10 +41,17 @@ export interface Mob {
   bar: Phaser.GameObjects.Graphics;
 }
 
+/** A farmer in the woods the monsters can go after: feet position, and whether to leave them alone. */
+export interface Farmer {
+  x: number;
+  y: number;
+  safe: boolean;
+}
+
 export interface MobHooks {
-  /** A monster bumped the farmer. */
+  /** A monster bumped this device's farmer. */
   bump(m: Mob): void;
-  /** A monster was beaten (its leaves have already poofed). */
+  /** This farmer's hit beat a monster: put its loot in the storehouse. */
   beaten(m: Mob): void;
   /** Every small monster is beaten: Christoffel wakes up. */
   bossWakes(): void;
@@ -47,15 +60,10 @@ export interface MobHooks {
 }
 
 /**
- * How the woods were left, kept while the game is open, so beaten monsters stay beaten
- * when you pop home to the farm and back. (Sharing it with the family comes next.)
+ * How the woods were left when playing on this device alone (or when the database
+ * doesn't allow the shared woods yet): kept while the game is open.
  */
-interface Round {
-  dead: Set<string>;
-  hp: Map<string, number>;
-  bossAwake: boolean;
-}
-let round: Round | null = null;
+const local = { round: 0, hp: {} as Record<string, number> };
 
 const inCamp = (x: number, y: number) => {
   const tx = Math.floor(x / T);
@@ -63,35 +71,97 @@ const inCamp = (x: number, y: number) => {
   return tx >= CAMP.x && ty >= CAMP.y && tx < CAMP.x + CAMP.w && ty < CAMP.y + CAMP.h;
 };
 
-/** The monsters on this device's woods map: their behaviour, drawing and health. */
+/**
+ * The monsters of Die Bos. On a family farm they are shared: one device (the host)
+ * moves them and shares their positions, every device shares its hits, and health
+ * lives in the database. Alone, this device does everything itself.
+ */
 export class WoodsMonsters {
   mobs: Mob[] = [];
-  private minions = 0;
   private spawnT = 0;
   private zzzT = 0;
+  private posT = 0;
   private over = false;
+  private builtRound = -1;
+  private builtShared = false;
+  private clearedSeen = false;
 
   constructor(
     private scene: Phaser.Scene,
     private ground: Ground[][],
     private hooks: MobHooks,
+    private net: WildsNet | null,
   ) {
-    round ??= { dead: new Set(), hp: new Map(), bossAwake: false };
-    SPAWNS.slice(0, spawnCount(settings.difficulty)).forEach((s, i) => {
-      const id = `m${i}`;
-      if (!round!.dead.has(id)) this.add(id, s.kind, s.x * T, s.y * T);
-    });
-    if (round.bossAwake) this.add('boss', 'christoffel', BOSS_HOME.x * T, BOSS_HOME.y * T, 'wander');
-    else this.add('boss', 'christoffel', BOSS_HOME.x * T, BOSS_HOME.y * T, 'sleep');
+    if (net) net.onChange = () => this.sync();
+    // On a family farm, wait for the shared woods before showing any monster
+    if (!net || net.ready || net.denied) this.build();
   }
 
-  /** A fresh round: every monster back, Christoffel asleep again. */
-  static resetRound() {
-    round = null;
+  /** Shared with the family right now? */
+  get shared() {
+    return !!this.net && !this.net.denied;
+  }
+
+  /** Does this device move the monsters? */
+  get isHost() {
+    return !this.shared || this.net!.isHost;
+  }
+
+  private get hp() {
+    return this.shared ? this.net!.state.hp : local.hp;
+  }
+
+  private get round() {
+    return this.shared ? this.net!.state.round : local.round;
+  }
+
+  /** Everyone shares one set of monsters, so the shared woods use Normal; alone, your own level. */
+  private get diff(): Difficulty {
+    return this.shared ? 'normal' : settings.difficulty;
+  }
+
+  private spawnIds() {
+    return SPAWNS.slice(0, spawnCount(this.diff)).map((s, i) => ({ ...s, id: `m${i}` }));
+  }
+
+  private smallAllBeaten() {
+    return this.spawnIds().every((s) => (this.hp[s.id] ?? 1) <= 0);
+  }
+
+  /** Put out every monster that is still standing this round. */
+  private build() {
+    this.clear();
+    this.over = false;
+    this.builtRound = this.round;
+    this.builtShared = this.shared;
+    this.clearedSeen = false;
+    const pos = this.shared ? this.net!.state.pos : {};
+    for (const s of this.spawnIds()) {
+      if ((this.hp[s.id] ?? 1) <= 0) continue;
+      const m = this.add(s.id, s.kind, s.x * T, s.y * T);
+      this.placeFrom(m, pos[s.id]);
+    }
+    if ((this.hp.boss ?? 1) > 0) {
+      const b = this.add('boss', 'christoffel', BOSS_HOME.x * T, BOSS_HOME.y * T, this.smallAllBeaten() ? 'wander' : 'sleep');
+      this.placeFrom(b, pos.boss);
+    }
+    // Christoffel's helpers that are out right now
+    for (const [id, p] of Object.entries(pos)) {
+      if (id.startsWith('x') && (this.hp[id] ?? 1) > 0) this.placeFrom(this.addHelper(id, p[0] / 100 * T, p[1] / 100 * T), p);
+    }
+    if (this.shared) this.sync();
+  }
+
+  private placeFrom(m: Mob, p?: number[]) {
+    if (!p) return;
+    m.x = m.tx = (p[0] / 100) * T;
+    m.y = m.ty = (p[1] / 100) * T;
+    const mode = MODES[p[2]];
+    if (mode && !(m.kind === 'christoffel' && m.mode === 'sleep' && mode !== 'sleep')) m.mode = mode;
   }
 
   private add(id: string, kind: MobKind, x: number, y: number, mode: Mode = kind === 'knorstomp' ? 'rest' : 'wander') {
-    const def = tuned(kind, settings.difficulty);
+    const def = tuned(kind, this.diff);
     const m: Mob = {
       id,
       kind,
@@ -100,7 +170,9 @@ export class WoodsMonsters {
       y,
       hx: x,
       hy: y,
-      hp: round!.hp.get(id) ?? def.hp,
+      tx: x,
+      ty: y,
+      hp: this.hp[id] ?? def.hp,
       mode,
       modeT: 0,
       vx: 0,
@@ -120,6 +192,90 @@ export class WoodsMonsters {
     return m;
   }
 
+  private addHelper(id: string, x: number, y: number) {
+    const m = this.add(id, 'doringbol', x, y, 'chase');
+    m.hx = BOSS_HOME.x * T;
+    m.hy = BOSS_HOME.y * T;
+    m.g.setScale(0.2);
+    this.scene.tweens.add({ targets: m.g, scale: 1, duration: 300, ease: 'Back.Out' });
+    return m;
+  }
+
+  /** The shared woods changed: health, positions, a new round, or Christoffel beaten. */
+  private sync() {
+    const net = this.net!;
+    if (!net.ready && !net.denied) return;
+    // First news, a new round, or the database turned us down: start over
+    if (this.builtRound < 0 || net.state.round !== this.builtRound || this.shared !== this.builtShared) {
+      if (!this.over) this.build();
+      return;
+    }
+    if (!this.shared) return;
+    const st = net.state;
+    for (const m of [...this.mobs]) {
+      const hp = st.hp[m.id];
+      if (typeof hp === 'number' && hp !== m.hp) {
+        if (hp < m.hp) {
+          m.hurtT = 0.15;
+          if (this.isHost && (m.mode === 'wander' || m.mode === 'rest' || m.mode === 'home')) m.mode = 'chase';
+        }
+        m.hp = hp;
+        m.bar.setVisible(true);
+      }
+      // Beaten (by anyone): gone on every screen
+      if (typeof hp === 'number' && hp <= 0) this.poof(m);
+    }
+    if (!this.isHost) {
+      for (const m of [...this.mobs]) {
+        const p = st.pos[m.id];
+        if (p) {
+          m.tx = (p[0] / 100) * T;
+          m.ty = (p[1] / 100) * T;
+          const mode = MODES[p[2]];
+          if (mode && !(m.kind === 'christoffel' && m.mode === 'sleep')) m.mode = mode;
+        } else if (m.id.startsWith('x')) {
+          this.poof(m);
+        }
+      }
+      for (const [id, p] of Object.entries(st.pos)) {
+        if (id.startsWith('x') && (st.hp[id] ?? 1) > 0 && !this.mobs.some((q) => q.id === id)) this.addHelper(id, (p[0] / 100) * T, (p[1] / 100) * T);
+      }
+    }
+    this.checkBoss();
+    if (st.clearedAt && !this.clearedSeen) {
+      this.clearedSeen = true;
+      if (net.now() - st.clearedAt < 15000) {
+        this.over = true;
+        for (const q of [...this.mobs]) this.poof(q);
+        this.hooks.cleared();
+      } else {
+        // Left over from a round nobody reset (everyone went home): start a fresh one
+        net.reset(st.round);
+      }
+    }
+  }
+
+  /** Every small monster beaten: wake Christoffel (on every device in the woods). */
+  private checkBoss() {
+    const boss = this.mobs.find((q) => q.kind === 'christoffel');
+    if (!boss || boss.mode !== 'sleep' || !this.smallAllBeaten()) return;
+    boss.mode = 'wander';
+    this.scene.time.delayedCall(600, () => {
+      if (!this.alive(boss)) return;
+      this.notice(boss);
+      this.hooks.bossWakes();
+    });
+  }
+
+  /** A fresh round: every monster back, Christoffel asleep again. */
+  resetRound() {
+    if (this.shared) this.net!.reset(this.net!.state.round);
+    else {
+      local.round++;
+      local.hp = {};
+    }
+  }
+
   /** The middle of a monster's body, where swings and arrows aim. */
   middle(m: Mob) {
     return { x: m.x, y: m.y - m.def.size * T * 0.45 };
@@ -130,7 +286,7 @@ export class WoodsMonsters {
     let best: Mob | null = null;
     let bestD = range;
     for (const m of this.mobs) {
-      if (m.mode === 'sleep') continue;
+      if (m.mode === 'sleep' || m.hp <= 0) continue;
       const c = this.middle(m);
       // Big monsters can be hit from a little further away
       const d = Math.hypot(c.x - x, c.y - y) - m.def.size * T * 0.3;
@@ -146,26 +302,57 @@ export class WoodsMonsters {
     return this.mobs.includes(m);
   }
 
-  /** A hit lands. Returns true if that beat the monster. */
+  /** This farmer's hit lands on a monster. */
   hit(m: Mob, dmg: number, fromX: number, fromY: number) {
-    if (!this.alive(m) || this.over) return false;
-    m.hp -= dmg;
+    if (!this.alive(m) || this.over) return;
     m.hurtT = 0.15;
-    round!.hp.set(m.id, m.hp);
     m.bar.setVisible(true);
-    if (m.kind !== 'christoffel') {
+    if (m.kind !== 'christoffel' && this.isHost) {
       const a = Math.atan2(m.y - fromY, m.x - fromX);
       this.tryMove(m, Math.cos(a) * T * 0.35, Math.sin(a) * T * 0.35);
     }
-    if (m.mode === 'wander' || m.mode === 'rest' || m.mode === 'home') m.mode = 'chase';
-    if (m.hp > 0) return false;
+    if (this.isHost && (m.mode === 'wander' || m.mode === 'rest' || m.mode === 'home')) m.mode = 'chase';
+
+    if (this.shared) {
+      // Show it straight away; the database says who beat it
+      m.hp -= dmg;
+      void this.net!.damage(m.id, dmg, m.def.hp).then((r) => {
+        if (!r) {
+          // Someone else beat it first
+          if (this.alive(m) && (this.hp[m.id] ?? 1) <= 0) this.poof(m);
+          return;
+        }
+        if (r.beat) {
+          this.hooks.beaten(m);
+          if (m.kind === 'christoffel') this.net!.clear();
+        }
+        if (this.alive(m)) {
+          m.hp = r.hp;
+          if (r.hp <= 0) this.poof(m);
+        }
+        this.checkBoss();
+      });
+      return;
+    }
+
+    m.hp -= dmg;
+    local.hp[m.id] = m.hp;
+    if (m.hp > 0) return;
     this.poof(m);
-    return true;
+    this.hooks.beaten(m);
+    if (m.kind === 'christoffel') {
+      this.over = true;
+      for (const q of [...this.mobs]) this.poof(q);
+      this.hooks.cleared();
+      return;
+    }
+    this.checkBoss();
   }
 
+  /** Leaves fly and the monster is gone. */
   private poof(m: Mob) {
+    if (!this.alive(m)) return;
     this.mobs = this.mobs.filter((q) => q !== m);
-    round!.dead.add(m.id);
     const c = this.middle(m);
     const cols = [C.leafLight, C.leaf, C.bush, C.wood, C.gold];
     const n = m.kind === 'christoffel' ? 30 : 12;
@@ -188,25 +375,6 @@ export class WoodsMonsters {
     }
     m.g.destroy();
     m.bar.destroy();
-    if (m.id.startsWith('x')) this.minions--;
-    this.hooks.beaten(m);
-    if (m.kind === 'christoffel') {
-      this.over = true;
-      for (const q of [...this.mobs]) this.poof(q);
-      this.hooks.cleared();
-      return;
-    }
-    // Every small monster beaten (helpers don't count): wake Christoffel
-    const boss = this.mobs.find((q) => q.kind === 'christoffel');
-    if (boss && boss.mode === 'sleep' && !this.mobs.some((q) => q.kind !== 'christoffel' && !q.id.startsWith('x'))) {
-      round!.bossAwake = true;
-      this.scene.time.delayedCall(900, () => {
-        if (!this.alive(boss)) return;
-        boss.mode = 'wander';
-        this.notice(boss);
-        this.hooks.bossWakes();
-      });
-    }
   }
 
   private notice(m: Mob) {
@@ -252,135 +420,197 @@ export class WoodsMonsters {
   }
 
   /**
-   * Move every monster. `player` is the farmer's feet; `safe` is true when monsters
-   * should leave them alone (in the camp, or fainted).
+   * Move the monsters. `me` is this device's farmer; `others` are the family members in
+   * the woods, so the host's monsters chase whoever is nearest.
    */
-  update(dt: number, player: { x: number; y: number }, safe: boolean) {
+  update(dt: number, me: Farmer, others: Farmer[]) {
     if (this.over) return;
-    const pSafe = safe || inCamp(player.x, player.y);
+    const farmers = [me, ...others];
+    const host = this.isHost;
+    const meSafe = me.safe || inCamp(me.x, me.y);
     for (const m of [...this.mobs]) {
       m.bumpCd = Math.max(0, m.bumpCd - dt);
       m.hurtT = Math.max(0, m.hurtT - dt);
-      m.modeT -= dt;
-      const def = m.def;
-      const d = Math.hypot(player.x - m.x, player.y - m.y);
-      const fromHome = Math.hypot(m.x - m.hx, m.y - m.hy);
-      let moving = false;
-
-      if (m.mode === 'sleep') {
-        this.draw(m, dt);
-        continue;
-      }
-      const sees = !pSafe && d < def.notice * T;
-      const tooFar = pSafe || d > (def.notice + 2) * T || fromHome > def.leash * T;
-
-      switch (m.kind) {
-        case 'knorstomp':
-          // Sits still like a stump, lunges when you come close, then rests
-          if (m.mode === 'lunge') {
-            this.tryMove(m, m.vx * def.speed * T * dt, m.vy * def.speed * T * dt);
-            moving = true;
-            if (m.modeT <= 0) {
-              m.mode = 'rest';
-              m.modeT = 1.4;
-            }
-          } else if (m.mode === 'rest' || m.mode === 'chase' || m.mode === 'wander') {
-            if (m.modeT <= 0 && sees) {
-              this.notice(m);
-              m.mode = 'lunge';
-              m.modeT = 0.45;
-              m.vx = (player.x - m.x) / (d || 1);
-              m.vy = (player.y - m.y) / (d || 1);
-            } else if (m.modeT <= 0 && fromHome > T * 0.3) m.mode = 'home';
-            else m.mode = 'rest';
-          } else if (m.mode === 'home') {
-            moving = this.walk(m, m.hx, m.hy, def.speed * 0.25, dt) > 2;
-            if (!moving) m.mode = 'rest';
-            else if (sees && m.modeT <= 0) m.mode = 'rest';
-          }
-          break;
-
-        case 'distelspringer':
-          if (m.mode === 'flee') {
-            this.tryMove(m, m.vx * def.speed * T * 0.8 * dt, m.vy * def.speed * T * 0.8 * dt);
-            moving = true;
-            if (m.modeT <= 0) m.mode = 'home';
-            break;
-          }
-        // falls through: otherwise it chases like the others, but in quick bursts
-        default:
-          if (m.mode === 'wander') {
-            if (sees) {
-              this.notice(m);
-              m.mode = 'chase';
-              m.modeT = 0;
-            } else {
-              m.wait -= dt;
-              if (m.wait <= 0) {
-                m.wait = 1 + Math.random() * 2;
-                const still = Math.random() < 0.4 || fromHome > T * 2.5;
-                const a = fromHome > T * 2.5 ? Math.atan2(m.hy - m.y, m.hx - m.x) : Math.random() * Math.PI * 2;
-                m.vx = still && fromHome <= T * 2.5 ? 0 : Math.cos(a);
-                m.vy = still && fromHome <= T * 2.5 ? 0 : Math.sin(a);
-              }
-              if (m.vx || m.vy) {
-                this.tryMove(m, m.vx * def.speed * 0.35 * T * dt, m.vy * def.speed * 0.35 * T * dt);
-                m.walkT += dt * 4;
-                moving = true;
-              }
-            }
-          } else if (m.mode === 'chase') {
-            if (tooFar) m.mode = 'home';
-            else if (m.kind === 'distelspringer') {
-              // Hop, pause, hop
-              if (m.modeT <= -0.4) m.modeT = 0.5;
-              if (m.modeT > 0) moving = this.walk(m, player.x, player.y, def.speed, dt) > 2;
-            } else moving = this.walk(m, player.x, player.y, def.speed, dt) > 2;
-            if (m.kind === 'christoffel') this.callHelpers(m, dt);
-          } else if (m.mode === 'home') {
-            moving = this.walk(m, m.hx, m.hy, def.speed * 0.7, dt) > 2;
-            if (!moving) m.mode = 'wander';
-            else if (sees && fromHome < def.leash * T * 0.7) m.mode = 'chase';
-          }
-      }
-
-      // Bump the farmer
-      if (!pSafe && m.bumpCd <= 0 && d < (def.size * 0.5 + 0.28) * T) {
+      if (host) this.think(m, dt, farmers, others);
+      else this.follow(m, dt);
+      // Bumping this device's farmer is worked out here, from what this screen shows
+      const d = Math.hypot(me.x - m.x, me.y - m.y);
+      if (!meSafe && m.mode !== 'sleep' && m.bumpCd <= 0 && d < (m.def.size * 0.5 + 0.28) * T) {
         m.bumpCd = 1.1;
         this.hooks.bump(m);
-        const a = Math.atan2(m.y - player.y, m.x - player.x);
-        if (m.kind !== 'christoffel') this.tryMove(m, Math.cos(a) * T * 0.4, Math.sin(a) * T * 0.4);
-        if (m.kind === 'distelspringer') {
-          m.mode = 'flee';
-          m.modeT = 1.5;
-          m.vx = Math.cos(a);
-          m.vy = Math.sin(a);
-        }
-        if (m.kind === 'knorstomp') {
-          m.mode = 'rest';
-          m.modeT = 1.4;
-        }
+        if (host) this.bounce(m, me);
       }
-      if (!moving) m.walkT = 0;
       this.draw(m, dt);
+    }
+    if (host && this.shared) {
+      this.posT -= dt;
+      if (this.posT <= 0) {
+        this.posT = 0.2;
+        const pos: Record<string, number[]> = {};
+        for (const m of this.mobs) pos[m.id] = [Math.round((m.x / T) * 100), Math.round((m.y / T) * 100), MODES.indexOf(m.mode)];
+        this.net!.sendPos(pos);
+      }
     }
   }
 
-  /** Christoffel calls little Doringbols to help, now and then. */
+  /** Not the host: glide towards where the host says the monster is. */
+  private follow(m: Mob, dt: number) {
+    const dx = m.tx - m.x;
+    const dy = m.ty - m.y;
+    const d = Math.hypot(dx, dy);
+    if (d > T * 4) {
+      m.x = m.tx;
+      m.y = m.ty;
+      m.walkT = 0;
+    } else if (d > 1.5) {
+      const step = Math.min(d, Math.max(m.def.speed * 1.4, 2) * T * dt);
+      m.x += (dx / d) * step;
+      m.y += (dy / d) * step;
+      m.vx = dx / d;
+      m.walkT += dt * 6;
+    } else m.walkT = 0;
+  }
+
+  /** A monster bumped a farmer: it backs off (and the quick ones run away for a moment). */
+  private bounce(m: Mob, f: Farmer) {
+    const a = Math.atan2(m.y - f.y, m.x - f.x);
+    if (m.kind !== 'christoffel') this.tryMove(m, Math.cos(a) * T * 0.4, Math.sin(a) * T * 0.4);
+    if (m.kind === 'distelspringer') {
+      m.mode = 'flee';
+      m.modeT = 1.5;
+      m.vx = Math.cos(a);
+      m.vy = Math.sin(a);
+    }
+    if (m.kind === 'knorstomp') {
+      m.mode = 'rest';
+      m.modeT = 1.4;
+    }
+  }
+
+  /** The host decides what a monster does: wander, notice the nearest farmer, chase, give up. */
+  private think(m: Mob, dt: number, farmers: Farmer[], others: Farmer[]) {
+    m.modeT -= dt;
+    const def = m.def;
+    if (m.mode === 'sleep') return;
+    // The nearest farmer it may go after
+    let target: Farmer | null = null;
+    let d = Infinity;
+    for (const f of farmers) {
+      if (f.safe || inCamp(f.x, f.y)) continue;
+      const fd = Math.hypot(f.x - m.x, f.y - m.y);
+      if (fd < d) {
+        d = fd;
+        target = f;
+      }
+    }
+    const fromHome = Math.hypot(m.x - m.hx, m.y - m.hy);
+    const sees = !!target && d < def.notice * T;
+    const tooFar = !target || d > (def.notice + 2) * T || fromHome > def.leash * T;
+    let moving = false;
+
+    // Other farmers bump into monsters too (their own devices take their hearts): the monster reacts
+    for (const f of others) {
+      if (f.safe || m.bumpCd > 0) continue;
+      if (Math.hypot(f.x - m.x, f.y - m.y) < (def.size * 0.5 + 0.28) * T) {
+        m.bumpCd = 1.1;
+        this.bounce(m, f);
+      }
+    }
+
+    switch (m.kind) {
+      case 'knorstomp':
+        // Sits still like a stump, lunges when you come close, then rests
+        if (m.mode === 'lunge') {
+          this.tryMove(m, m.vx * def.speed * T * dt, m.vy * def.speed * T * dt);
+          moving = true;
+          if (m.modeT <= 0) {
+            m.mode = 'rest';
+            m.modeT = 1.4;
+          }
+        } else if (m.mode === 'home') {
+          moving = this.walk(m, m.hx, m.hy, def.speed * 0.25, dt) > 2;
+          if (!moving) m.mode = 'rest';
+        } else if (m.modeT <= 0 && sees && target) {
+          this.notice(m);
+          m.mode = 'lunge';
+          m.modeT = 0.45;
+          m.vx = (target.x - m.x) / (d || 1);
+          m.vy = (target.y - m.y) / (d || 1);
+        } else if (m.modeT <= 0 && fromHome > T * 0.3) m.mode = 'home';
+        else m.mode = 'rest';
+        break;
+
+      case 'distelspringer':
+        if (m.mode === 'flee') {
+          this.tryMove(m, m.vx * def.speed * T * 0.8 * dt, m.vy * def.speed * T * 0.8 * dt);
+          moving = true;
+          if (m.modeT <= 0) m.mode = 'home';
+          break;
+        }
+        moving = this.chaser(m, dt, target, d, sees, tooFar, fromHome);
+        break;
+
+      default:
+        moving = this.chaser(m, dt, target, d, sees, tooFar, fromHome);
+    }
+    if (!moving) m.walkT = 0;
+  }
+
+  /** Wander near home, chase a farmer it notices, and go home when it gives up. */
+  private chaser(m: Mob, dt: number, target: Farmer | null, d: number, sees: boolean, tooFar: boolean, fromHome: number) {
+    const def = m.def;
+    let moving = false;
+    if (m.mode === 'wander' || m.mode === 'rest') {
+      if (sees) {
+        this.notice(m);
+        m.mode = 'chase';
+        m.modeT = 0;
+        return false;
+      }
+      m.mode = 'wander';
+      m.wait -= dt;
+      if (m.wait <= 0) {
+        m.wait = 1 + Math.random() * 2;
+        const far = fromHome > T * 2.5;
+        const still = !far && Math.random() < 0.4;
+        const a = far ? Math.atan2(m.hy - m.y, m.hx - m.x) : Math.random() * Math.PI * 2;
+        m.vx = still ? 0 : Math.cos(a);
+        m.vy = still ? 0 : Math.sin(a);
+      }
+      if (m.vx || m.vy) {
+        this.tryMove(m, m.vx * def.speed * 0.35 * T * dt, m.vy * def.speed * 0.35 * T * dt);
+        m.walkT += dt * 4;
+        moving = true;
+      }
+    } else if (m.mode === 'chase' && target) {
+      if (tooFar) m.mode = 'home';
+      else if (m.kind === 'distelspringer') {
+        // Hop, pause, hop
+        if (m.modeT <= -0.4) m.modeT = 0.5;
+        if (m.modeT > 0) moving = this.walk(m, target.x, target.y, def.speed, dt) > 2;
+      } else moving = this.walk(m, target.x, target.y, def.speed, dt) > 2;
+      if (m.kind === 'christoffel') this.callHelpers(m, dt);
+    } else {
+      m.mode = 'home';
+      moving = this.walk(m, m.hx, m.hy, def.speed * 0.7, dt) > 2;
+      if (!moving) m.mode = 'wander';
+      else if (sees && fromHome < def.leash * T * 0.7) m.mode = 'chase';
+    }
+    void d;
+    return moving;
+  }
+
+  /** Christoffel calls little Doringbols to help, now and then (the host does). */
   private callHelpers(boss: Mob, dt: number) {
     this.spawnT -= dt;
-    if (this.spawnT > 0 || this.minions >= 3) return;
+    const helpers = this.mobs.filter((q) => q.id.startsWith('x')).length;
+    if (this.spawnT > 0 || helpers >= 3) return;
     this.spawnT = 9;
     const a = Math.random() * Math.PI * 2;
     const x = boss.x + Math.cos(a) * T * 1.4;
     const y = boss.y + Math.sin(a) * T * 1.0;
     if (!this.free(x, y)) return;
-    this.minions++;
-    const m = this.add(`x${Date.now() % 100000}${this.minions}`, 'doringbol', x, y, 'chase');
-    m.hx = boss.hx;
-    m.hy = boss.hy;
-    m.g.setScale(0.2);
-    this.scene.tweens.add({ targets: m.g, scale: 1, duration: 300, ease: 'Back.Out' });
+    this.addHelper(`x${this.round}_${Math.floor(Math.random() * 1e6)}`, x, y);
   }
 
   private draw(m: Mob, dt: number) {
@@ -408,11 +638,16 @@ export class WoodsMonsters {
     }
   }
 
-  destroy() {
+  private clear() {
     for (const m of this.mobs) {
       m.g.destroy();
       m.bar.destroy();
     }
     this.mobs = [];
+  }
+
+  destroy() {
+    this.clear();
+    if (this.net) this.net.onChange = null;
   }
 }
