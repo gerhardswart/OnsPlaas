@@ -19,6 +19,11 @@ together passes the pot around: each player does one step of the recipe. On the 
 what each family member is holding, and walking has soft footsteps. The **Say hi** button
 shows an emoji over your farmer's head for everyone on the farm.
 
+**New: Die Bos, the woods.** Follow the farm path off the left edge to walk into the woods,
+and follow it off the right edge of the woods to go home. You see the family members who are on
+the same map, and the signpost by the way out shows who is on the other one. The woods are
+empty for now: monsters, a sword and bow, hearts and Christoffel the boss come in the next steps.
+
 Phase 3 added Harvest Rush, Kitchen Rush, Animal Round-up, family projects (the bridge and
 the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined
 with a 6-letter code.
@@ -66,7 +71,7 @@ src/
   main.ts            game start-up, sharp rendering on phones
   config.ts          tile size, walking speed, storage keys
   art/               palette, characters, buildings, crops, animals, icons (all drawn in code)
-  world/map.ts       the farm layout
+  world/map.ts       the farm layout;  world/woods.ts  Die Bos, the woods left of the farm
   game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
                      Fishing, HarvestRush, Kitchen, Roundup (shared pieces in mini.ts)

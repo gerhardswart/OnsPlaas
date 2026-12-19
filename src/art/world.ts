@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { C } from './palette';
 import { TILE } from '../config';
 import { Ground, MAP_H, MAP_W, POND, PEN, RIVER_X, BRIDGE, Prop, hash } from '../world/map';
+import { CAMP } from '../world/woods';
 
 type G = Phaser.GameObjects.Graphics;
 const T = TILE;
@@ -366,6 +367,59 @@ export function drawProp(g: G, p: Prop, repaired = false) {
       g.fillTriangle(0, T * 0.12, T * 0.5, -T * 0.2, T, T * 0.12);
       break;
     }
+    case 'post': {
+      // A signpost whose arrow points the way out of this map (left on the farm, right in the woods)
+      const left = p.x < MAP_W / 2;
+      g.fillStyle(C.trunk, 1);
+      g.fillRect(T * 0.46, T * 0.3, 5, T * 0.68);
+      g.fillStyle(C.wood, 1);
+      if (left) g.fillTriangle(-T * 0.08, T * 0.35, T * 0.12, T * 0.12, T * 0.12, T * 0.58);
+      else g.fillTriangle(T * 1.08, T * 0.35, T * 0.88, T * 0.12, T * 0.88, T * 0.58);
+      g.fillRoundedRect(T * 0.1, T * 0.15, T * 0.8, T * 0.4, 4);
+      g.fillStyle(C.woodDark, 1);
+      g.fillRect(T * 0.24, T * 0.29, T * 0.52, 3);
+      g.fillRect(T * 0.3, T * 0.39, T * 0.4, 3);
+      break;
+    }
+    case 'campfire': {
+      g.fillStyle(C.rockDark, 1);
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        g.fillCircle(T / 2 + Math.cos(a) * T * 0.32, T * 0.7 + Math.sin(a) * T * 0.16, T * 0.09);
+      }
+      g.fillStyle(C.trunk, 1);
+      g.fillRoundedRect(T * 0.22, T * 0.62, T * 0.56, T * 0.1, 3);
+      g.fillStyle(C.fire, 1);
+      g.fillTriangle(T * 0.28, T * 0.66, T * 0.5, T * 0.12, T * 0.72, T * 0.66);
+      g.fillStyle(C.fireLight, 1);
+      g.fillTriangle(T * 0.38, T * 0.66, T * 0.5, T * 0.34, T * 0.62, T * 0.66);
+      break;
+    }
+    case 'stump': {
+      g.fillStyle(C.trunk, 1);
+      g.fillRoundedRect(T * 0.2, T * 0.4, T * 0.6, T * 0.5, 6);
+      g.fillStyle(C.wood, 1);
+      g.fillEllipse(T / 2, T * 0.42, T * 0.6, T * 0.24);
+      g.fillStyle(C.woodDark, 1);
+      g.fillEllipse(T / 2, T * 0.42, T * 0.3, T * 0.1);
+      break;
+    }
+    case 'cave': {
+      // A rocky hill with a dark doorway at the bottom
+      g.fillStyle(C.rockDark, 1);
+      g.fillEllipse(w / 2, h * 0.62, w * 1.02, h * 0.95);
+      g.fillStyle(C.rock, 1);
+      g.fillEllipse(w / 2, h * 0.55, w * 0.92, h * 0.82);
+      g.fillStyle(C.rockLight, 1);
+      g.fillEllipse(w * 0.35, h * 0.32, w * 0.3, h * 0.18);
+      g.fillStyle(C.bushLight, 1);
+      g.fillCircle(w * 0.18, h * 0.3, T * 0.25);
+      g.fillCircle(w * 0.82, h * 0.42, T * 0.3);
+      g.fillStyle(C.caveDark, 1);
+      g.fillEllipse(w / 2, h * 0.88, T * 1.5, T * 1.3);
+      g.fillRect(w / 2 - T * 0.75, h * 0.88, T * 1.5, h * 0.12);
+      break;
+    }
     case 'sign': {
       g.fillStyle(C.trunk, 1);
       g.fillRect(T * 0.46, T * 0.3, 5, T * 0.68);
@@ -375,6 +429,82 @@ export function drawProp(g: G, p: Prop, repaired = false) {
       g.fillTriangle(T * 0.7, T * 0.25, T * 0.85, T * 0.35, T * 0.7, T * 0.45);
       g.fillRect(T * 0.2, T * 0.33, T * 0.5, 3);
       break;
+    }
+  }
+}
+
+/** Draw the ground of Die Bos: woods floor, the camp's grass, moss, paths, bushes and rocks. */
+export function drawWoodsGround(g: G, ground: Ground[][]) {
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const c = ground[y][x];
+      const X = x * T;
+      const Y = y * T;
+      const h = hash(x, y);
+      // Under a prop ('#'), use the floor around it: grass in the camp, woods floor elsewhere
+      const grass = c === '.' || (c === '#' && x >= CAMP.x && y >= CAMP.y && x < CAMP.x + CAMP.w && y < CAMP.y + CAMP.h);
+      const floor = grass ? ((x + y) % 2 ? C.grassA : C.grassB) : c === 'M' ? C.moss : (x + y) % 2 ? C.woodsA : C.woodsB;
+      g.fillStyle(floor, 1);
+      g.fillRect(X, Y, T, T);
+      if ((c === 'D' || c === 'T') && h > 0.5) {
+        g.fillStyle(C.woodsDark, 1);
+        g.fillTriangle(X + T * h - 2, Y + T * 0.7, X + T * h, Y + T * 0.5, X + T * h + 2, Y + T * 0.7);
+        g.fillCircle(X + T * (1 - h) * 0.8 + 4, Y + T * 0.3, 2);
+      }
+      if (c === '.' && h < 0.15) {
+        g.fillStyle(C.flowerYellow, 1);
+        g.fillCircle(X + T * (0.2 + h * 3), Y + T * 0.6, 2.4);
+      }
+      if (c === 'M') {
+        g.fillStyle(C.mossDark, 1);
+        g.fillCircle(X + T * h, Y + T * 0.75, 3);
+        if (h > 0.45) {
+          // Little mushrooms
+          const mx = X + T * (0.2 + hash(y, x) * 0.6);
+          const my = Y + T * (0.35 + h * 0.4);
+          g.fillStyle(C.cream, 1);
+          g.fillRect(mx - 1.5, my - 1, 3, 6);
+          g.fillStyle(C.cap, 1);
+          g.fillEllipse(mx, my - 1, 10, 6);
+          g.fillStyle(C.white, 1);
+          g.fillCircle(mx - 2, my - 2, 1.1);
+        }
+      }
+      if (c === '=') {
+        g.fillStyle(C.path, 1);
+        g.fillRect(X, Y, T, T);
+        g.fillStyle(C.pathDot, 1);
+        g.fillCircle(X + T * h, Y + T * 0.3, 2.2);
+        g.fillCircle(X + T * 0.7, Y + T * hash(x + 1, y), 1.8);
+      }
+      if (c === 'B') {
+        g.fillStyle(C.shadow, 0.16);
+        g.fillEllipse(X + T / 2, Y + T * 0.86, T * 0.9, T * 0.24);
+        g.fillStyle(C.bush, 1);
+        g.fillCircle(X + T * 0.3, Y + T * 0.58, T * 0.27);
+        g.fillCircle(X + T * 0.7, Y + T * 0.58, T * 0.27);
+        g.fillCircle(X + T * 0.5, Y + T * 0.42, T * 0.3);
+        g.fillStyle(C.bushLight, 1);
+        g.fillCircle(X + T * 0.42, Y + T * 0.34, T * 0.12);
+        if (h > 0.08) {
+          // Thorny bramble berries
+          g.fillStyle(C.berry, 1);
+          g.fillCircle(X + T * 0.66, Y + T * 0.5, 2.5);
+          g.fillCircle(X + T * 0.3, Y + T * 0.62, 2.5);
+        }
+      }
+      if (c === 'R') {
+        g.fillStyle(C.shadow, 0.16);
+        g.fillEllipse(X + T / 2, Y + T * 0.84, T * 0.86, T * 0.22);
+        g.fillStyle(C.rockDark, 1);
+        g.fillEllipse(X + T / 2, Y + T * 0.6, T * 0.8, T * 0.58);
+        g.fillStyle(C.rock, 1);
+        g.fillEllipse(X + T * 0.46, Y + T * 0.54, T * 0.66, T * 0.44);
+        g.fillStyle(C.rockLight, 1);
+        g.fillEllipse(X + T * 0.38, Y + T * 0.44, T * 0.22, T * 0.1);
+        g.fillStyle(C.moss, 1);
+        g.fillEllipse(X + T * 0.62, Y + T * 0.38, T * 0.2, T * 0.08);
+      }
     }
   }
 }
