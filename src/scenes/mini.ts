@@ -6,6 +6,8 @@ import { ItemId, itemName } from '../game/items';
 import { store } from '../game/store';
 import { settings, saveSettings, Difficulty } from '../settings';
 import { sfx } from '../sfx';
+import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
+import { LiveGame, LiveState, playerOrder } from '../net/live';
 
 /** Shared pieces for the mini games: top bar, how-to card, reward card and leaving. */
 
@@ -34,11 +36,12 @@ export function card(scene: Phaser.Scene, cx: number, cy: number, w: number, h: 
 }
 
 /** The how-to-play card with a Start button. */
-export function introCard(scene: Phaser.Scene, title: string, lines: string[], onStart: () => void, startLabel = 'Start') {
+export function introCard(scene: Phaser.Scene, title: string, lines: string[], onStart: () => void, startLabel = 'Start', onTogether?: () => void) {
   const W = scene.scale.width;
   const H = scene.scale.height;
   const w = Math.min(W - u(32), u(420));
-  const h = u(130) + lines.length * u(30);
+  const together = !!onTogether && canPlayTogether();
+  const h = u(130) + lines.length * u(30) + (together ? u(62) : 0);
   const cy = H / 2 + u(20);
   const objs: Phaser.GameObjects.GameObject[] = [card(scene, W / 2, cy, w, h)];
   let y = cy - h / 2 + u(34);
@@ -50,7 +53,10 @@ export function introCard(scene: Phaser.Scene, title: string, lines: string[], o
     objs.push(t);
     y += u(30);
   }
-  objs.push(button(scene, W / 2, cy + h / 2 - u(40), startLabel, onStart, { w: 200, size: 22, fill: C.roof }).setDepth(41));
+  if (together) {
+    objs.push(button(scene, W / 2, cy + h / 2 - u(102), startLabel, onStart, { w: 220, size: 21, fill: C.roof }).setDepth(41));
+    objs.push(button(scene, W / 2, cy + h / 2 - u(40), 'Play together', onTogether!, { w: 220, size: 19, fill: 0x3f9a4a }).setDepth(41));
+  } else objs.push(button(scene, W / 2, cy + h / 2 - u(40), startLabel, onStart, { w: 200, size: 22, fill: C.roof }).setDepth(41));
   return objs;
 }
 
@@ -62,10 +68,10 @@ export function rewardCard(
   scene: Phaser.Scene,
   title: string,
   items: Partial<Record<ItemId, number>>,
-  opts: { line?: string; again?: () => void; againLabel?: string } = {},
+  opts: { line?: string; again?: () => void; againLabel?: string; noAdd?: boolean } = {},
 ) {
   const list = (Object.entries(items) as [ItemId, number][]).filter(([, n]) => n > 0);
-  store.addItems(items);
+  if (!opts.noAdd) store.addItems(items);
   if (list.length) sfx.catch();
   const W = scene.scale.width;
   const H = scene.scale.height;
@@ -118,4 +124,200 @@ export function restartOnResize(scene: Phaser.Scene, canRestart: () => boolean) 
   };
   scene.scale.on('resize', onResize);
   scene.events.once('shutdown', () => scene.scale.off('resize', onResize));
+}
+
+/** Can this player start or join a game together right now? */
+export const canPlayTogether = () => !!store.remote && store.online;
+
+/**
+ * The together part of a mini game: the lobby card, the countdown, and
+ * following the shared session. Leaving the scene leaves the session.
+ */
+export class Together {
+  private objs: Phaser.GameObjects.GameObject[] = [];
+  private id: string | null = null;
+  private started = false;
+  private counting = false;
+  active = false;
+
+  constructor(
+    private scene: Phaser.Scene,
+    private game: LiveGame,
+    private title: string,
+    private h: { onStart: (l: LiveState) => void; onLive?: (l: LiveState) => void; onGone?: () => void },
+  ) {
+    const on = () => this.follow();
+    store.on('live', on);
+    scene.events.once('shutdown', () => {
+      store.off('live', on);
+      this.clear();
+      if (this.active && store.inLive()) void store.liveLeave();
+      this.active = false;
+    });
+  }
+
+  get live(): LiveState | null {
+    const l = store.live;
+    return l && l.game === this.game && (!this.id || l.id === this.id) ? l : null;
+  }
+
+  get isHost() {
+    return store.isLiveHost();
+  }
+
+  /** Start a game together (or join the lobby already waiting). */
+  async host(extra: Partial<LiveState> = {}) {
+    this.active = true;
+    this.lobbyCard('Starting…');
+    const ok = await store.liveCreate(this.game, extra);
+    if (!ok) {
+      this.active = false;
+      this.clear();
+      this.say(store.live ? 'The family is already playing another game together' : 'Could not start a game together right now');
+      this.h.onGone?.();
+      return;
+    }
+    this.follow();
+  }
+
+  /** Join the lobby someone else started (from an invite). */
+  async join() {
+    this.active = true;
+    this.lobbyCard('Joining…');
+    if (!store.live) await new Promise((r) => setTimeout(r, 400));
+    const ok = await store.liveJoin();
+    if (!ok) {
+      this.active = false;
+      this.clear();
+      this.say('That game already started or ended');
+      this.h.onGone?.();
+      return;
+    }
+    this.follow();
+  }
+
+  private say(msg: string) {
+    const sc = this.scene;
+    const t = text(sc, sc.scale.width / 2, sc.scale.height - u(50), msg, 16, hex(C.cream), 700).setDepth(60);
+    t.setStroke(hex(0x3a2a1a), u(5));
+    t.setWordWrapWidth(sc.scale.width - u(30), true);
+    sc.tweens.add({ targets: t, alpha: 0, delay: 2200, duration: 500, onComplete: () => t.destroy() });
+  }
+
+  private clear() {
+    this.objs.forEach((o) => o.destroy());
+    this.objs = [];
+  }
+
+  private follow() {
+    if (!this.active) return;
+    const l = store.live;
+    if (!l || (this.id && l.id !== this.id) || l.game !== this.game || !store.inLive()) {
+      if (this.id || this.started) {
+        this.active = false;
+        this.clear();
+        if (!this.started || l?.phase !== 'done') this.say('The game together has ended');
+        this.h.onGone?.();
+      }
+      return;
+    }
+    this.id = l.id;
+    if (l.phase === 'lobby') this.lobbyCard();
+    else if (l.phase === 'play' && !this.started && !this.counting) this.countdown(l);
+    if (this.started) this.h.onLive?.(l);
+  }
+
+  private lobbyCard(status?: string) {
+    this.clear();
+    const sc = this.scene;
+    const W = sc.scale.width;
+    const H = sc.scale.height;
+    const l = this.live;
+    const w = Math.min(W - u(32), u(440));
+    const h = u(300);
+    const cy = H / 2 + u(20);
+    this.objs.push(card(sc, W / 2, cy, w, h));
+    this.objs.push(text(sc, W / 2, cy - h / 2 + u(32), `${this.title} together`, 22, hex(C.ink), 700).setDepth(41));
+    const ids = l ? playerOrder(l) : [];
+    const shown = ids.slice(0, 6);
+    const slot = Math.min(u(70), (w - u(20)) / Math.max(1, shown.length));
+    shown.forEach((uid, i) => {
+      const p = l!.players[uid];
+      const x = W / 2 + (i - (shown.length - 1) / 2) * slot;
+      const sprite = new CritterSprite(sc, x, cy - u(6), CRITTERS[p.critter] ?? CRITTERS[0], SCARVES[p.scarf] ?? SCARVES[0], u(56));
+      sprite.g.setDepth(42);
+      this.objs.push(sprite.g);
+      this.objs.push(text(sc, x, cy + u(10), p.name, 12, hex(C.ink), 700).setDepth(42));
+    });
+    let line = status ?? '';
+    if (!status && l) {
+      line = this.isHost
+        ? ids.length > 1
+          ? 'Everyone here? Tap Start.'
+          : 'Waiting for family to join. Anyone on the farm sees an invite.'
+        : `Waiting for ${l.hostName} to start…`;
+    }
+    const t = text(sc, W / 2, cy + u(46), line, 14, hex(0x5b4a36), 600).setDepth(41);
+    t.setWordWrapWidth(w - u(36), true);
+    this.objs.push(t);
+    if (!status && l && this.isHost) {
+      this.objs.push(
+        button(sc, W / 2, cy + h / 2 - u(42), ids.length > 1 ? 'Start' : 'Start anyway', () => this.hostStart(), { w: 200, size: 20, fill: C.roof }).setDepth(42),
+      );
+    }
+  }
+
+  /** Extra shared state the host adds when pressing Start (set by the scene). */
+  startExtra: () => Partial<LiveState> = () => ({});
+
+  private hostStart() {
+    sfx.tap();
+    store.liveStart(this.startExtra());
+  }
+
+  private countdown(l: LiveState) {
+    this.counting = true;
+    this.clear();
+    const sc = this.scene;
+    const t = text(sc, sc.scale.width / 2, sc.scale.height / 2, '', 64, hex(C.cream), 700).setDepth(60);
+    t.setStroke(hex(0x3a2a1a), u(8));
+    this.objs.push(t);
+    const tick = () => {
+      if (!this.active) return;
+      const left = ((l.startAt ?? 0) - store.now()) / 1000;
+      if (left <= 0) {
+        t.destroy();
+        this.counting = false;
+        this.started = true;
+        sfx.wish();
+        this.h.onStart(this.live ?? l);
+        return;
+      }
+      const n = String(Math.ceil(left));
+      if (t.text !== n) {
+        t.setText(n);
+        sfx.tap();
+      }
+      sc.time.delayedCall(100, tick);
+    };
+    tick();
+  }
+}
+
+/** The end of a game together: everyone's score, the family total and the shared reward. */
+export function togetherResult(
+  scene: Phaser.Scene,
+  l: LiveState,
+  title: string,
+  scores: Record<string, number>,
+  unit: string,
+  reward: Partial<Record<ItemId, number>>,
+  addReward: boolean,
+) {
+  const ids = playerOrder(l).filter((id) => l.players[id]);
+  const total = Object.values(scores).reduce((t, n) => t + n, 0);
+  const line = ids
+    .map((id) => `${l.players[id].name} ${scores[id] ?? 0}`)
+    .join(' · ');
+  return rewardCard(scene, title, reward, { line: `${line}\nFamily total: ${total} ${unit}`, noAdd: !addReward });
 }

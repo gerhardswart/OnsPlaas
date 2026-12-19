@@ -25,6 +25,9 @@ import { Recipe } from './items';
 import { STORAGE } from '../config';
 import { VILLAGERS } from './villagers';
 import { Remote, FeedItem, Member, Me } from '../net/remote';
+import { LiveGame, LiveState, parseLive } from '../net/live';
+import { settings } from '../settings';
+import { get, onDisconnect, remove, runTransaction, set, update } from 'firebase/database';
 
 /**
  * The one place that changes the farm. Scenes call these actions and listen for
@@ -44,6 +47,8 @@ class Store extends Phaser.Events.EventEmitter {
   online = false;
   feed: FeedItem[] = [];
   members: Member[] = [];
+  /** The family's live game session, if someone started one. */
+  live: LiveState | null = null;
   private saveTimer = 0;
   private pendingHarvest: Partial<Record<ItemId, number>> = {};
   private harvestTimer = 0;
@@ -126,6 +131,10 @@ class Store extends Phaser.Events.EventEmitter {
         this.emit('feed', this.feed);
         this.emit('members', m);
       },
+      live: (raw) => {
+        this.live = parseLive(raw, this.now());
+        this.emit('live', this.live);
+      },
       connection: (on) => {
         this.online = on;
         this.emit('connection', on);
@@ -196,6 +205,152 @@ class Store extends Phaser.Events.EventEmitter {
   /** The farm to upload when someone starts a new family farm: this device's progress. */
   sharedSnapshot() {
     return sharedOf(this.s);
+  }
+
+  // ---------- Playing together live ----------
+
+  private me() {
+    const m = this.members.find((x) => x.uid === this.remote?.uid);
+    return m ? { name: m.name, critter: m.critter, scarf: m.scarf } : { name: 'Farmer', critter: 0, scarf: 0 };
+  }
+
+  /** Is this player in the live session? */
+  inLive() {
+    const uid = this.remote?.uid;
+    return !!(uid && this.live?.players[uid]);
+  }
+
+  isLiveHost() {
+    return !!this.live && this.live.host === this.remote?.uid;
+  }
+
+  /**
+   * Start a game together, or join the one already waiting for players.
+   * Returns false when not on a family farm, or another game is already being played.
+   */
+  async liveCreate(game: LiveGame, extra: Partial<LiveState> = {}) {
+    const r = this.remote;
+    if (!r) return false;
+    const now = this.now();
+    const me = this.me();
+    const uid = r.uid;
+    let joined = false;
+    let res;
+    try {
+      res = await runTransaction(r.path('live'), (cur) => {
+      const live = parseLive(cur, now);
+      if (live && live.phase !== 'done') {
+        if (live.phase === 'lobby' && live.game === game) {
+          joined = true;
+          return undefined; // join it below instead
+        }
+        return undefined;
+      }
+      const l: LiveState = {
+        id: `${now.toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
+        game,
+        host: uid,
+        hostName: me.name,
+        phase: 'lobby',
+        created: now,
+        seed: Math.floor(Math.random() * 2 ** 31),
+        diff: settings.difficulty,
+        players: { [uid]: { ...me, at: now } },
+        ...extra,
+      };
+      return l;
+    });
+    } catch {
+      return false; // offline, or the database rules do not allow live games yet
+    }
+    if (joined) return this.liveJoin();
+    if (!res.committed) return false;
+    void onDisconnect(r.path('live')).remove();
+    r.post(`wants to play ${gameName(game)} together. Come and join!`);
+    return true;
+  }
+
+  /** Join the session that is waiting for players. */
+  async liveJoin() {
+    const r = this.remote;
+    if (!r || !this.live || this.live.phase !== 'lobby') return false;
+    try {
+      await set(r.path(`live/players/${r.uid}`), { ...this.me(), at: this.now() });
+    } catch {
+      return false;
+    }
+    void onDisconnect(r.path(`live/players/${r.uid}`)).remove();
+    return true;
+  }
+
+  /** Leave the session. The host leaving a lobby (or a finished game) closes it for everyone. */
+  async liveLeave() {
+    const r = this.remote;
+    const l = this.live;
+    if (!r || !l) return;
+    try {
+      if (l.host === r.uid && l.phase !== 'play') {
+        await onDisconnect(r.path('live')).cancel();
+        await remove(r.path('live'));
+      } else {
+        await onDisconnect(r.path(`live/players/${r.uid}`)).cancel();
+        await remove(r.path(`live/players/${r.uid}`));
+        if (l.host === r.uid && l.phase === 'play') {
+          // Hand the game to someone still playing, so it can finish
+          const next = Object.keys(l.players).find((u) => u !== r.uid);
+          if (next) await update(r.path('live'), { host: next });
+          else await remove(r.path('live'));
+          await onDisconnect(r.path('live')).cancel();
+        }
+      }
+    } catch {
+      /* offline: Firebase cleans up when we disconnect */
+    }
+  }
+
+  /** Host: start the game after a 3 second countdown. */
+  liveStart(extra: Partial<LiveState> = {}) {
+    const r = this.remote;
+    if (!r || !this.isLiveHost()) return;
+    void update(r.path('live'), { phase: 'play', startAt: this.now() + 3500, ...extra });
+  }
+
+  /** Write a small piece of the live session (for example "grabs/12"). */
+  liveSet(sub: string, value: unknown) {
+    const r = this.remote;
+    if (!r) return Promise.resolve();
+    return set(r.path(`live/${sub}`), value).catch(() => {});
+  }
+
+  /** Change a piece of the live session safely when several players write at once. */
+  async liveTx<T>(sub: string, fn: (cur: T | null) => T | undefined) {
+    const r = this.remote;
+    if (!r) return false;
+    try {
+      const res = await runTransaction(r.path(`live/${sub}`), (cur) => fn(cur as T | null));
+      return res.committed;
+    } catch {
+      return false;
+    }
+  }
+
+  /** True for exactly one player: the first to call it puts the shared reward in the storehouse. */
+  liveClaimReward() {
+    return this.liveTx<boolean>('rewarded', (cur) => (cur ? undefined : true));
+  }
+
+  liveEnd(result: Record<string, number> = {}) {
+    const r = this.remote;
+    if (!r) return;
+    void update(r.path('live'), { phase: 'done', result });
+  }
+
+  /** Read the session straight from the database (used right after joining). */
+  async liveFetch() {
+    const r = this.remote;
+    if (!r) return null;
+    const snap = await get(r.path('live'));
+    return parseLive(snap.val(), this.now());
   }
 
   /** Leave a note on the family noticeboard. */
@@ -414,6 +569,10 @@ class Store extends Phaser.Events.EventEmitter {
     this.pendingHarvest = {};
     if (parts.length && this.remote) this.remote.post(`harvested ${parts.join(', ')}`);
   }
+}
+
+function gameName(g: LiveGame) {
+  return { harvest: 'Harvest Rush', fishing: 'a fishing contest', roundup: 'Animal Round-up', kitchen: 'Kitchen Rush' }[g];
 }
 
 export const store = new Store();
