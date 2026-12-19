@@ -10,29 +10,35 @@ import { topBar, introCard, rewardCard, leave, restartOnResize, describe, Togeth
 import { LiveState, playerOrder, seeded } from '../net/live';
 
 /**
- * What can sit on the board. The four crops go to the storehouse; the flower and
- * the clover are only there to make the board trickier and give nothing.
+ * What can sit on the board. The four crops go to the storehouse; the flower, the
+ * clover and the pebbles are only there to make the board trickier and give nothing.
  */
-type Piece = CropKind | 'flower' | 'clover';
-const PIECES: Piece[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'flower', 'clover'];
+type Piece = CropKind | 'flower' | 'clover' | 'pebble';
+const PIECES: Piece[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'flower', 'clover', 'pebble'];
 const CROPS: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin'];
 
 const LEVELS: Record<Difficulty, { kinds: number; goals: number; each: number; moves: number }> = {
-  easy: { kinds: 5, goals: 2, each: 12, moves: 22 },
-  normal: { kinds: 5, goals: 3, each: 14, moves: 20 },
-  tricky: { kinds: 6, goals: 3, each: 16, moves: 18 },
+  easy: { kinds: 6, goals: 2, each: 25, moves: 15 },
+  normal: { kinds: 7, goals: 3, each: 15, moves: 20 },
+  tricky: { kinds: 7, goals: 3, each: 18, moves: 18 },
 };
 
-/** Every this many crops cleared puts one in the family storehouse (rounded up). */
-const PER_ITEM = 6;
+/** Every this many crops cleared puts one in the family storehouse (rounded up)... */
+const PER_ITEM = 10;
+/** ...up to this many of each crop, so a lucky chain does not flood the storehouse. */
+const MAX_EACH = 4;
 /** Filling the whole order adds this many of each crop in it. */
 const ORDER_BONUS = 2;
 
-/** Helpers made by big matches: a row, a column, both, or the sun that clears one kind. */
-type Special = 'h' | 'v' | 'cross' | 'sun' | null;
+/**
+ * Special blocks made by big groups: a row blast, a column blast, a bomb that clears the
+ * pieces around it, or the sun that clears one kind. They do not match themselves; they go
+ * off when a group is cleared next to them, when tapped or swapped, or when another blast hits them.
+ */
+type Special = 'h' | 'v' | 'bomb' | 'sun' | null;
 
 interface Tile {
-  /** Index into PIECES, or -1 for the sun. */
+  /** Index into PIECES, or -1 for a special block. */
   k: number;
   sp: Special;
   g: Phaser.GameObjects.Container;
@@ -47,9 +53,10 @@ const COMBO_WORDS = ['', '', 'Mooi!', 'Lekker!', 'Uitstekend!'];
 
 /**
  * Crop Swap: a board full of crops. Swap two pieces next to each other to make
- * a row of three or more of the same, and fill the order before the moves run out.
- * Four in a row makes a watering helper that clears a line, an L or T shape makes
- * one that clears a cross, and five in a row makes a sun that clears one kind.
+ * a group of three or more of the same touching side by side (a row, an L, a square,
+ * any shape), and fill the order before the moves run out. A group of four makes a
+ * row or column blast, five or six makes a bomb, and seven or more makes a sun that
+ * clears one kind. Special blocks go off when a group is cleared right next to them.
  * There is no losing: whatever was gathered goes to the family storehouse.
  * Together, the family fills one big order, each on their own board.
  */
@@ -161,7 +168,7 @@ export class CropSwapScene extends Phaser.Scene {
     this.ui = introCard(
       this,
       'Crop Swap',
-      ['Swap two crops next to each other.', 'Make a row of 3 or more the same.', 'Fill the order before the moves run out!', 'Rows of 4 or 5 make helpers.'],
+      ['Swap two crops next to each other.', 'Join 3 or more the same, any shape.', 'Fill the order before the moves run out!', 'Big groups make blasts and bombs.'],
       () => this.start(),
       'Start',
       () => {
@@ -331,22 +338,37 @@ export class CropSwapScene extends Phaser.Scene {
       c.add(g);
       return c;
     }
-    if (sp) {
-      const glow = this.add.graphics();
-      glow.fillStyle(C.gold, 0.35);
-      glow.fillCircle(0, 0, size * 0.44);
-      c.add(glow);
+    if (sp === 'bomb') {
+      const g = this.add.graphics();
+      const r = size * 0.27;
+      g.lineStyle(size * 0.06, C.trunk, 1);
+      g.beginPath();
+      g.moveTo(r * 0.5, -r * 0.8);
+      g.lineTo(r * 0.9, -r * 1.3);
+      g.strokePath();
+      g.fillStyle(C.fire, 1);
+      g.fillCircle(r * 0.95, -r * 1.4, size * 0.08);
+      g.fillStyle(C.fireLight, 1);
+      g.fillCircle(r * 0.95, -r * 1.4, size * 0.045);
+      g.fillStyle(0x4a3f5c, 1);
+      g.fillCircle(0, r * 0.15, r);
+      g.fillStyle(0x6b5f80, 1);
+      g.fillCircle(-r * 0.3, -r * 0.15, r * 0.4);
+      g.fillStyle(C.white, 0.7);
+      g.fillCircle(-r * 0.4, -r * 0.3, r * 0.15);
+      c.add(g);
+      return c;
     }
-    const g = this.add.graphics();
-    const piece = PIECES[k];
-    if (piece === 'flower') drawFlower(g);
-    else if (piece === 'clover') drawClover(g);
-    else drawCrop(g, piece, 2);
-    const s = size / 48;
-    g.setScale(s).setPosition(-24 * s, -24 * s);
-    c.add(g);
     if (sp) {
+      // A row or column blast: a gold badge with arrows pointing the way it clears
       const a = this.add.graphics();
+      const r = size * 0.3;
+      a.fillStyle(C.gold, 0.35);
+      a.fillCircle(0, 0, size * 0.44);
+      a.fillStyle(0x4aa3d8, 1);
+      a.fillCircle(0, 0, r);
+      a.fillStyle(C.waterLight, 1);
+      a.fillCircle(-r * 0.25, -r * 0.25, r * 0.45);
       const t = size * 0.16;
       const e = size * 0.47;
       const tri = (dx: number, dy: number) => {
@@ -357,12 +379,26 @@ export class CropSwapScene extends Phaser.Scene {
         const by = dy * (e - t * 1.3);
         a.fillTriangle(px, py, bx - dy * t, by - dx * t, bx + dy * t, by + dx * t);
       };
-      a.lineStyle(u(2), C.woodDark, 1);
       a.fillStyle(C.gold, 1);
-      if (sp === 'h' || sp === 'cross') (tri(-1, 0), tri(1, 0));
-      if (sp === 'v' || sp === 'cross') (tri(0, -1), tri(0, 1));
+      if (sp === 'h') {
+        a.fillRect(-e + t, -size * 0.05, (e - t) * 2, size * 0.1);
+        tri(-1, 0), tri(1, 0);
+      } else {
+        a.fillRect(-size * 0.05, -e + t, size * 0.1, (e - t) * 2);
+        tri(0, -1), tri(0, 1);
+      }
       c.add(a);
+      return c;
     }
+    const g = this.add.graphics();
+    const piece = PIECES[k];
+    if (piece === 'flower') drawFlower(g);
+    else if (piece === 'clover') drawClover(g);
+    else if (piece === 'pebble') drawPebble(g);
+    else drawCrop(g, piece, 2);
+    const s = size / 48;
+    g.setScale(s).setPosition(-24 * s, -24 * s);
+    c.add(g);
     return c;
   }
 
@@ -378,75 +414,48 @@ export class CropSwapScene extends Phaser.Scene {
     return Math.floor(Math.random() * this.kinds);
   }
 
-  /** A fresh board with no rows already made, and at least one move to make. */
+  /** A fresh board with no groups of three already made, and at least one move to make. */
   private fillBoard() {
     for (const row of this.grid) for (const t of row) t?.g.destroy();
     const n = this.n;
     let kinds: number[][] = [];
     for (let tries = 0; tries < 50; tries++) {
-      kinds = [];
+      kinds = Array.from({ length: n }, () => new Array(n).fill(-2));
       for (let r = 0; r < n; r++) {
-        const row: number[] = [];
         for (let c = 0; c < n; c++) {
-          let k = this.randomKind();
-          for (let i = 0; i < 10; i++) {
-            const h = c >= 2 && row[c - 1] === k && row[c - 2] === k;
-            const v = r >= 2 && kinds[r - 1][c] === k && kinds[r - 2][c] === k;
-            if (!h && !v) break;
-            k = this.randomKind();
+          // Pick a piece that does not join two or more of its kind
+          const order = shuffled(range(0, this.kinds));
+          kinds[r][c] = order[0];
+          for (const k of order) {
+            kinds[r][c] = k;
+            if (groupAt(kinds, c, r).length < 3) break;
           }
-          row.push(k);
         }
-        kinds.push(row);
       }
-      if (!this.runsIn(kinds).length && findMove(kinds)) break;
+      if (!groupsIn(kinds).length && findMove(kinds)) break;
     }
     this.grid = kinds.map((row, r) => row.map((k, c) => this.makeTile(k, null, c, r)));
   }
 
   private kindGrid(): number[][] {
-    return this.grid.map((row) => row.map((t) => (t && !t.sp ? t.k : t?.sp === 'sun' ? -1 : t ? t.k : -2)));
-  }
-
-  /** Every straight row of 3 or more of the same piece. */
-  private runsIn(kinds: number[][]) {
-    const n = kinds.length;
-    const runs: { cells: number[]; dir: 'h' | 'v' }[] = [];
-    for (let r = 0; r < n; r++) {
-      let c = 0;
-      while (c < n) {
-        const k = kinds[r][c];
-        let e = c + 1;
-        while (e < n && kinds[r][e] === k) e++;
-        if (k >= 0 && e - c >= 3) runs.push({ cells: range(c, e).map((x) => r * n + x), dir: 'h' });
-        c = e;
-      }
-    }
-    for (let c = 0; c < n; c++) {
-      let r = 0;
-      while (r < n) {
-        const k = kinds[r][c];
-        let e = r + 1;
-        while (e < n && kinds[e][c] === k) e++;
-        if (k >= 0 && e - r >= 3) runs.push({ cells: range(r, e).map((y) => y * n + c), dir: 'v' });
-        r = e;
-      }
-    }
-    return runs;
+    return this.grid.map((row) => row.map((t) => (t ? (t.sp ? -1 : t.k) : -2)));
   }
 
   private tileAt(key: number) {
     return this.grid[Math.floor(key / this.n)][key % this.n];
   }
 
-  /** The pieces a helper clears when it goes off. */
+  /** The pieces a special block clears when it goes off. */
   private blast(key: number, t: Tile): number[] {
     const n = this.n;
     const r = Math.floor(key / n);
     const c = key % n;
     const out: number[] = [];
-    if (t.sp === 'h' || t.sp === 'cross') for (let x = 0; x < n; x++) out.push(r * n + x);
-    if (t.sp === 'v' || t.sp === 'cross') for (let y = 0; y < n; y++) out.push(y * n + c);
+    if (t.sp === 'h') for (let x = 0; x < n; x++) out.push(r * n + x);
+    if (t.sp === 'v') for (let y = 0; y < n; y++) out.push(y * n + c);
+    if (t.sp === 'bomb') {
+      for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) if (x >= 0 && y >= 0 && x < n && y < n) out.push(y * n + x);
+    }
     if (t.sp === 'sun') {
       const k = this.commonKind();
       for (let i = 0; i < n * n; i++) if (this.tileAt(i)?.k === k) out.push(i);
@@ -461,7 +470,7 @@ export class CropSwapScene extends Phaser.Scene {
     return count.indexOf(Math.max(...count));
   }
 
-  /** Grow a set of cleared cells with everything the helpers inside it clear. */
+  /** Grow a set of cleared cells with everything the special blocks inside it clear. */
   private spread(clear: Set<number>, keep = new Set<number>(), fired = new Set<number>()) {
     const queue = [...clear];
     while (queue.length) {
@@ -478,15 +487,23 @@ export class CropSwapScene extends Phaser.Scene {
     }
   }
 
-  /** A quick glow along the line a helper clears. */
+  /** A quick glow over what a special block clears. */
   private flash(key: number, sp: Special) {
     const n = this.n;
     const r = Math.floor(key / n);
     const c = key % n;
     const g = this.add.graphics().setDepth(6);
     g.fillStyle(C.fireLight, 0.55);
-    if (sp === 'h' || sp === 'cross') g.fillRect(this.bx, this.by + r * this.cs, this.cs * n, this.cs);
-    if (sp === 'v' || sp === 'cross') g.fillRect(this.bx + c * this.cs, this.by, this.cs, this.cs * n);
+    if (sp === 'h') g.fillRect(this.bx, this.by + r * this.cs, this.cs * n, this.cs);
+    if (sp === 'v') g.fillRect(this.bx + c * this.cs, this.by, this.cs, this.cs * n);
+    if (sp === 'bomb') {
+      const x0 = Math.max(0, c - 1);
+      const y0 = Math.max(0, r - 1);
+      const x1 = Math.min(n - 1, c + 1);
+      const y1 = Math.min(n - 1, r + 1);
+      g.fillRect(this.bx + x0 * this.cs, this.by + y0 * this.cs, (x1 - x0 + 1) * this.cs, (y1 - y0 + 1) * this.cs);
+      this.cameras.main.shake(140, 0.004);
+    }
     if (sp === 'sun') g.fillRect(this.bx, this.by, this.cs * n, this.cs * n);
     this.tweens.add({ targets: g, alpha: 0, duration: 450, onComplete: () => g.destroy() });
     sfx.swish();
@@ -538,50 +555,46 @@ export class CropSwapScene extends Phaser.Scene {
     return this.tween({ targets: t.g, y: this.by + (row + 0.5) * this.cs, duration: 120 + dist * 55, ease: 'Quad.easeIn' });
   }
 
-  /** Clear rows again and again until the board settles. `swapped` says where a new helper should appear. */
+  /** Clear groups again and again until the board settles. `swapped` says where a new special block should appear. */
   private async settle(swapped: number[] = []) {
     let combo = 0;
     for (;;) {
-      const runs = this.runsIn(this.kindGrid());
-      if (!runs.length) break;
+      const groups = groupsIn(this.kindGrid());
+      if (!groups.length) break;
       combo++;
-      // Join rows that share a piece (an L or a T) into one group
-      const groupOf = new Map<number, number>();
-      const groups: { cells: Set<number>; runs: typeof runs }[] = [];
-      for (const run of runs) {
-        const hit = [...new Set(run.cells.map((k) => groupOf.get(k)).filter((g): g is number => g != null))];
-        let gi: number;
-        if (!hit.length) {
-          gi = groups.length;
-          groups.push({ cells: new Set(), runs: [] });
-        } else {
-          gi = hit[0];
-          for (const other of hit.slice(1)) {
-            for (const k of groups[other].cells) (groups[gi].cells.add(k), groupOf.set(k, gi));
-            groups[gi].runs.push(...groups[other].runs);
-            groups[other] = { cells: new Set(), runs: [] };
-          }
-        }
-        run.cells.forEach((k) => (groups[gi].cells.add(k), groupOf.set(k, gi)));
-        groups[gi].runs.push(run);
-      }
       const clear = new Set<number>();
       const make: { key: number; k: number; sp: Special }[] = [];
-      for (const g of groups) {
-        if (!g.cells.size) continue;
-        g.cells.forEach((k) => clear.add(k));
-        const longest = Math.max(...g.runs.map((r) => r.cells.length));
-        const both = g.runs.some((r) => r.dir === 'h') && g.runs.some((r) => r.dir === 'v');
-        const sp: Special = longest >= 5 ? 'sun' : both ? 'cross' : longest === 4 ? (g.runs[0].dir === 'h' ? 'h' : 'v') : null;
+      const n = this.n;
+      for (const cells of groups) {
+        cells.forEach((k) => clear.add(k));
+        // Bigger groups make better blocks: 4 makes a row or column blast, 5 or 6 a bomb, 7 or more a sun
+        const cols = new Set(cells.map((k) => k % n)).size;
+        const rows = new Set(cells.map((k) => Math.floor(k / n))).size;
+        const size = cells.length;
+        const sp: Special = size >= 7 ? 'sun' : size >= 5 ? 'bomb' : size === 4 ? (cols > rows ? 'h' : 'v') : null;
         if (!sp) continue;
-        const free = [...g.cells].filter((k) => !this.tileAt(k)?.sp);
+        const free = cells.filter((k) => !this.tileAt(k)?.sp);
         const spot = free.find((k) => swapped.includes(k)) ?? free[Math.floor(free.length / 2)];
         if (spot == null) continue;
-        make.push({ key: spot, k: sp === 'sun' ? -1 : this.tileAt(spot)!.k, sp });
+        make.push({ key: spot, k: -1, sp });
       }
       const keep = new Set(make.map((m) => m.key));
       keep.forEach((k) => clear.delete(k));
-      // The new helper's own piece still counts towards the order
+      // Special blocks right next to a cleared group go off too
+      for (const cells of groups) {
+        for (const key of cells) {
+          const y = Math.floor(key / n);
+          const x = key % n;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+            const nk = ny * n + nx;
+            if (this.grid[ny][nx]?.sp && !keep.has(nk)) clear.add(nk);
+          }
+        }
+      }
+      // The piece that turns into a special block still counts towards the order
       for (const m of make) {
         const piece = PIECES[this.tileAt(m.key)!.k];
         if (CROPS.includes(piece as CropKind)) this.got[piece as CropKind]++;
@@ -674,7 +687,7 @@ export class CropSwapScene extends Phaser.Scene {
       this.select(null);
       return void this.trySwap(s, d);
     }
-    // Tapping a helper sets it off
+    // Tapping a special block sets it off
     if (this.grid[d.r][d.c]?.sp) {
       this.select(null);
       return void this.useHelper(d);
@@ -724,24 +737,28 @@ export class CropSwapScene extends Phaser.Scene {
       if (other.sp === 'sun') {
         fired.add(sunKey === ka ? kb : ka);
         for (let i = 0; i < n * n; i++) clear.add(i);
-      } else for (let i = 0; i < n * n; i++) if (this.tileAt(i)?.k === other.k) clear.add(i);
+      } else {
+        // With another special block, the sun takes the kind there is most of
+        const kind = other.sp ? this.commonKind() : other.k;
+        for (let i = 0; i < n * n; i++) if (this.tileAt(i)?.k === kind) clear.add(i);
+      }
       this.spread(clear, new Set(), fired);
       await this.pop(clear);
       await this.fall();
       await this.settle();
-    } else if (ta.sp && tb.sp) {
-      // Two helpers swapped together both go off
+    } else if (ta.sp || tb.sp) {
+      // Swapping a special block sets it off where it lands (two together both go off)
       this.useMove();
-      const clear = new Set<number>([ka, kb]);
+      const clear = new Set<number>([ka, kb].filter((k) => this.tileAt(k)?.sp));
       this.spread(clear);
       await this.pop(clear);
       await this.fall();
       await this.settle();
-    } else if (this.runsIn(this.kindGrid()).length) {
+    } else if (groupsIn(this.kindGrid()).length) {
       this.useMove();
       await this.settle([ka, kb]);
     } else {
-      // No row made: swap back, no move used
+      // No group made: swap back, no move used
       sfx.nope();
       this.grid[a.r][a.c] = ta;
       this.grid[b.r][b.c] = tb;
@@ -802,9 +819,9 @@ export class CropSwapScene extends Phaser.Scene {
   // ---------- Rewards ----------
 
   /** One crop in the storehouse for every few cleared, and a bonus for filling the order. */
-  private rewardFor(got: Record<CropKind, number>, met: boolean) {
+  private rewardFor(got: Record<CropKind, number>, met: boolean, players = 1) {
     const reward: Partial<Record<ItemId, number>> = {};
-    for (const c of CROPS) if (got[c] > 0) reward[c] = Math.ceil(got[c] / PER_ITEM);
+    for (const c of CROPS) if (got[c] > 0) reward[c] = Math.min(MAX_EACH * players, Math.ceil(got[c] / PER_ITEM));
     if (met) for (const g of this.goals) reward[g.crop] = (reward[g.crop] ?? 0) + ORDER_BONUS;
     return reward;
   }
@@ -879,7 +896,7 @@ export class CropSwapScene extends Phaser.Scene {
     this.live = l;
     const got = this.progress();
     const met = this.goals.every((g) => got[g.crop] >= g.need);
-    const reward = this.rewardFor(got, met);
+    const reward = this.rewardFor(got, met, Math.max(1, playerOrder(l).length));
     const me = store.remote?.uid ?? '';
     const scores: Record<string, number> = {};
     for (const id of playerOrder(l)) {
@@ -903,21 +920,55 @@ function range(a: number, b: number) {
   return Array.from({ length: b - a }, (_, i) => a + i);
 }
 
-/** Does the piece at (c, r) sit in a row of three? */
-function inRun(kinds: number[][], c: number, r: number) {
+/** The cells (as row * n + col) of the group of same pieces that touch side by side with (c, r). */
+function groupAt(kinds: number[][], c: number, r: number): number[] {
   const k = kinds[r][c];
-  if (k < 0) return false;
   const n = kinds.length;
-  let h = 1;
-  for (let x = c - 1; x >= 0 && kinds[r][x] === k; x--) h++;
-  for (let x = c + 1; x < n && kinds[r][x] === k; x++) h++;
-  let v = 1;
-  for (let y = r - 1; y >= 0 && kinds[y][c] === k; y--) v++;
-  for (let y = r + 1; y < n && kinds[y][c] === k; y++) v++;
-  return h >= 3 || v >= 3;
+  if (k < 0) return [];
+  const seen = new Set<number>([r * n + c]);
+  const stack = [r * n + c];
+  while (stack.length) {
+    const key = stack.pop()!;
+    const y = Math.floor(key / n);
+    const x = key % n;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= n || ny >= n || kinds[ny][nx] !== k) continue;
+      const nk = ny * n + nx;
+      if (seen.has(nk)) continue;
+      seen.add(nk);
+      stack.push(nk);
+    }
+  }
+  return [...seen];
 }
 
-/** A swap that makes a row, as two [col, row] cells, or null when there is none. */
+/** Every group of 3 or more of the same piece touching side by side (any shape). */
+function groupsIn(kinds: number[][]): number[][] {
+  const n = kinds.length;
+  const done = new Set<number>();
+  const out: number[][] = [];
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (done.has(r * n + c) || kinds[r][c] < 0) continue;
+      const g = groupAt(kinds, c, r);
+      g.forEach((k) => done.add(k));
+      if (g.length >= 3) out.push(g);
+    }
+  }
+  return out;
+}
+
+function shuffled<T>(a: T[]) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** A swap that makes a group of three, as two [col, row] cells, or null when there is none. */
 function findMove(kinds: number[][]): [number, number][] | null {
   const n = kinds.length;
   const swap = (c1: number, r1: number, c2: number, r2: number) => {
@@ -932,7 +983,7 @@ function findMove(kinds: number[][]): [number, number][] | null {
         const r2 = r + dr;
         if (c2 >= n || r2 >= n) continue;
         swap(c, r, c2, r2);
-        const ok = inRun(kinds, c, r) || inRun(kinds, c2, r2);
+        const ok = groupAt(kinds, c, r).length >= 3 || groupAt(kinds, c2, r2).length >= 3;
         swap(c, r, c2, r2);
         if (ok) return [[c, r], [c2, r2]];
       }
@@ -969,4 +1020,18 @@ function drawClover(g: Phaser.GameObjects.Graphics) {
   g.fillCircle(15, 18, 3);
   g.fillCircle(29, 18, 3);
   g.fillCircle(22, 28, 3);
+}
+
+/** A little pile of grey pebbles inside a 48 x 48 box. */
+function drawPebble(g: Phaser.GameObjects.Graphics) {
+  g.fillStyle(C.shadow, 0.12);
+  g.fillEllipse(24, 37, 32, 8);
+  g.fillStyle(C.rockDark, 1);
+  g.fillEllipse(17, 30, 18, 14);
+  g.fillEllipse(31, 31, 16, 12);
+  g.fillStyle(C.rock, 1);
+  g.fillEllipse(24, 22, 20, 16);
+  g.fillStyle(C.rockLight, 1);
+  g.fillEllipse(20, 18, 7, 4);
+  g.fillEllipse(14, 27, 5, 3);
 }
