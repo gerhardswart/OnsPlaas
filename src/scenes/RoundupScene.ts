@@ -9,6 +9,7 @@ import { sfx, unlockAudio } from '../sfx';
 import { topBar, introCard, rewardCard, leave, restartOnResize, Together, togetherResult } from './mini';
 import { store } from '../game/store';
 import { LiveState, playerOrder } from '../net/live';
+import { Joystick } from '../joystick';
 
 const LEVELS: Record<Difficulty, { chickens: number; sheep: number; gate: number; speed: number; jitter: number; home: number; par: number }> = {
   easy: { chickens: 3, sheep: 1, gate: 0.5, speed: 0.8, jitter: 0.2, home: 1.6, par: 60 },
@@ -45,7 +46,8 @@ interface Buddy {
 const SEND_MS = 150;
 
 /**
- * Animal Round-up: the chickens and sheep got out. Tap or drag to walk your farmer;
+ * Animal Round-up: the chickens and sheep got out. Walk your farmer the way this player chose
+ * (tap or drag to a spot, or the joystick circle; keys work too);
  * animals step away from the farmer, so walk around behind them and guide them
  * through the gate. Each chicken in the pen lays an egg, each sheep gives wool.
  */
@@ -54,6 +56,8 @@ export class RoundupScene extends Phaser.Scene {
   private beasts: Beast[] = [];
   private farmer!: CritterSprite;
   private target: { x: number; y: number } | null = null;
+  private stick!: Joystick;
+  private keys?: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
   private pen = { x: 0, y: 0, w: 0, h: 0, g0: 0, g1: 0 };
   private field = { x: 0, y: 0, w: 0, h: 0 };
   private t0 = 0;
@@ -113,8 +117,19 @@ export class RoundupScene extends Phaser.Scene {
     this.status = text(this, W / 2, u(90), '', 17, hex(C.ink), 700).setDepth(9000);
     topBar(this, () => this.finish(true), () => this.phase !== 'play' && !this.together?.active);
     restartOnResize(this, () => this.phase !== 'play' && !this.together?.active);
-    this.input.on('pointerdown', (pt: Phaser.Input.Pointer) => this.walkTo(pt));
-    this.input.on('pointermove', (pt: Phaser.Input.Pointer) => pt.isDown && this.walkTo(pt));
+    // Walk the same way as on the farm: tap a spot, or the joystick circle (the player's choice)
+    this.stick = new Joystick(this);
+    this.input.on('pointerdown', (pt: Phaser.Input.Pointer) => {
+      if (settings.walk !== 'stick') return this.walkTo(pt);
+      if (this.phase === 'play' && this.input.hitTestPointer(pt).length === 0) this.stick.down(pt);
+    });
+    this.input.on('pointermove', (pt: Phaser.Input.Pointer) => {
+      if (settings.walk === 'stick') this.stick.move(pt);
+      else if (pt.isDown) this.walkTo(pt);
+    });
+    this.input.on('pointerup', (pt: Phaser.Input.Pointer) => this.stick.up(pt));
+    this.input.on('pointerupoutside', (pt: Phaser.Input.Pointer) => this.stick.up(pt));
+    this.keys = this.input.keyboard?.addKeys('up,down,left,right,w,a,s,d') as RoundupScene['keys'];
     this.input.keyboard?.on('keydown-ESC', () => this.finish(true));
 
     this.together = new Together(this, 'roundup', 'Animal Round-up', {
@@ -133,7 +148,7 @@ export class RoundupScene extends Phaser.Scene {
     this.ui = introCard(
       this,
       'Animal Round-up',
-      ['The animals got out!', 'Tap to walk. Animals step away from you.', 'Walk behind them to steer them through the gate.'],
+      ['The animals got out!', `${settings.walk === 'stick' ? 'Drag to walk' : 'Tap to walk'}. Animals step away from you.`, 'Walk behind them to steer them through the gate.'],
       () => this.start(),
       'Start',
       () => {
@@ -418,7 +433,24 @@ export class RoundupScene extends Phaser.Scene {
     const together = !!this.live && this.phase !== 'ready';
     let fdx = 0;
     let fdy = 0;
-    if (this.phase === 'play' && this.target) {
+    const k = this.keys;
+    let kx = k ? (k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0) : 0;
+    let ky = k ? (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0) : 0;
+    if (this.phase !== 'play') {
+      kx = ky = 0;
+      if (this.stick.active) this.stick.release();
+    }
+    const kl = Math.hypot(kx, ky);
+    // Keys first, then the joystick: both walk the way they point (a gentle push on the stick walks slower)
+    const push = kl ? { x: kx / kl, y: ky / kl } : this.stick.dir();
+    if (push) {
+      this.target = null;
+      fdx = push.x * u(210) * dt;
+      fdy = push.y * u(210) * dt;
+      const m = this.moveBlocked(this.farmer.x, this.farmer.y, fdx, fdy, false);
+      this.farmer.x = m.x;
+      this.farmer.y = m.y;
+    } else if (this.phase === 'play' && this.target) {
       const dx = this.target.x - this.farmer.x;
       const dy = this.target.y - this.farmer.y;
       const d = Math.hypot(dx, dy);
@@ -432,6 +464,7 @@ export class RoundupScene extends Phaser.Scene {
       } else this.target = null;
     }
     this.farmer.move(fdx, fdy, dt);
+    this.stick.draw();
 
     let sendNow = false;
     if (together) {
