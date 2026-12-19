@@ -54,6 +54,8 @@ class Store extends Phaser.Events.EventEmitter {
   members: Member[] = [];
   /** The family's live game session, if someone started one. */
   live: LiveState | null = null;
+  /** True when Firebase refused the last game together: its rules need publishing again. */
+  liveDenied = false;
   private saveTimer = 0;
   private pendingHarvest: Partial<Record<ItemId, number>> = {};
   private harvestTimer = 0;
@@ -280,9 +282,12 @@ class Store extends Phaser.Events.EventEmitter {
       };
       return l;
     });
-    } catch {
-      return false; // offline, or the database rules do not allow live games yet
+    } catch (e) {
+      // Offline, or the database rules on Firebase do not allow live games yet
+      this.liveDenied = /permission/i.test(String(e));
+      return false;
     }
+    this.liveDenied = false;
     if (joined) return this.liveJoin();
     if (!res.committed) return false;
     void onDisconnect(r.path('live')).remove();
