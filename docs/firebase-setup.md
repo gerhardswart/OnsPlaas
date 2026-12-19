@@ -24,14 +24,14 @@ What the rules allow:
 ```
 farms/{CODE}/farm      plots, storehouse, wishes, hearts (shared, changed in transactions)
 farms/{CODE}/feed      noticeboard lines
-farms/{CODE}/members   who plays on this farm and who is on it right now
+farms/{CODE}/members   who plays on this farm, who is on it right now, and where they stand
 ```
 
 Each player's chosen seed and watering can are kept on their own device.
 
 ## Testing locally
 
-`npx firebase-tools emulators:start` uses `firebase.json` (database on port 9000,
+`npx firebase-tools@15 emulators:start` (version 16 needs Java 25) uses `firebase.json` (database on port 9000,
 auth on 9099). Open the game with `?emulator=1` added to the address to use them.
 
 ## Free plan

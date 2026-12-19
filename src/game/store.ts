@@ -116,10 +116,14 @@ class Store extends Phaser.Events.EventEmitter {
       members: (m) => {
         this.members = m;
         this.emit('feed', this.feed);
+        this.emit('members', m);
       },
       connection: (on) => {
         this.online = on;
         this.emit('connection', on);
+        // Coming back online: Firebase cleared our spot when we dropped, so share it again.
+        if (on && this.wantPos) setTimeout(() => this.sendPos({ ...this.wantPos! }, true), 300);
+        if (!on) this.lastPos = null;
       },
     });
   }
@@ -144,6 +148,41 @@ class Store extends Phaser.Events.EventEmitter {
 
   setMe(me: Me) {
     this.remote?.setMe(me);
+  }
+
+  private lastPos: { x: number; y: number } | null = null;
+  private wantPos: { x: number; y: number } | null = null;
+  private posTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastPosAt = 0;
+
+  /**
+   * Share where this player stands (in tiles) so the family sees them walk around.
+   * Sent at most about three times a second, and only when it changed.
+   */
+  sendPos(pos: { x: number; y: number } | null, force = false) {
+    if (!this.remote) return;
+    const t = Date.now();
+    const r = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
+    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y : r === this.lastPos;
+    this.wantPos = r;
+    if (same) return;
+    if (!force && r && t - this.lastPosAt < 330) {
+      // Too soon: send the latest spot a moment later, so where they stop is always shared.
+      this.posTimer ??= setTimeout(() => {
+        this.posTimer = undefined;
+        if (this.wantPos) this.sendPos(this.wantPos);
+      }, 340);
+      return;
+    }
+    if (!this.remote.setPos(r)) return;
+    this.lastPos = r;
+    this.lastPosAt = t;
+  }
+
+  /** Family members on the farm right now, other than this player. */
+  othersOnFarm() {
+    const me = this.remote?.uid;
+    return this.members.filter((m) => m.online && m.pos && m.uid !== me);
   }
 
   /** The farm to upload when someone starts a new family farm: this device's progress. */
