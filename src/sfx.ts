@@ -79,7 +79,7 @@ function puff(freq: number, dur: number, vol: number) {
 /** Notes of a calm minor pentatonic scale (A minor), from low to high. */
 const SCALE = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25];
 
-type Tune = 'farm' | 'woods' | 'boss';
+type Tune = 'farm' | 'woods' | 'boss' | 'swap';
 
 /** A sunny major pentatonic scale (C major) for the farm. */
 const FARM_SCALE = [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99];
@@ -105,6 +105,22 @@ function farmBeat() {
   }
   beat++;
 }
+/** Crop Swap: a light, plucky tune that hops round F, C, D minor and B flat, with a soft tick. */
+const SWAP_BASS = [174.61, 130.81, 146.83, 116.54];
+const SWAP_SCALE = [349.23, 392, 440, 523.25, 587.33, 698.46, 783.99, 880];
+function swapBeat() {
+  const bar = beat % 16;
+  const root = SWAP_BASS[Math.floor(bar / 4)];
+  if (bar % 4 === 0) tone(root, 0.35, 'triangle', 0.035);
+  else if (bar % 4 === 2) tone(root * 1.5, 0.15, 'triangle', 0.02);
+  if (bar % 2 === 1) puff(5000, 0.03, 0.01);
+  if (Math.random() < 0.55) {
+    note = Math.max(0, Math.min(SWAP_SCALE.length - 1, note + [-2, -1, 1, 1, 2, 0][Math.floor(Math.random() * 6)]));
+    tone(SWAP_SCALE[note], 0.16, 'sine', 0.025);
+    tone(SWAP_SCALE[note] * 2, 0.08, 'sine', 0.008);
+  }
+  beat++;
+}
 let tune: Tune | null = null;
 let beatTimer: ReturnType<typeof setInterval> | undefined;
 let beat = 0;
@@ -114,6 +130,7 @@ let note = 4;
 function playBeat() {
   if (!tune || !ctx || !settings.sound || document.hidden) return;
   if (tune === 'farm') return farmBeat();
+  if (tune === 'swap') return swapBeat();
   const boss = tune === 'boss';
   const bar = beat % 8;
   // Bass: a soft low note every few beats (a steady pulse for the boss)
@@ -146,7 +163,7 @@ export const music = {
     tune = t;
     clearInterval(beatTimer);
     beat = 0;
-    beatTimer = setInterval(playBeat, t === 'boss' ? 300 : t === 'farm' ? 420 : 560);
+    beatTimer = setInterval(playBeat, t === 'boss' ? 300 : t === 'swap' ? 360 : t === 'farm' ? 420 : 560);
   },
   stop() {
     tune = null;
@@ -188,5 +205,34 @@ export const sfx = {
   cleared: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.07, i * 0.13)),
   /** A sheep says hello. */
   baa: () => { tone(330, 0.35, 'sawtooth', 0.02, 0, 300); tone(336, 0.35, 'triangle', 0.025, 0, 290); },
+  // ---------- Crop Swap ----------
+  /** Two pieces trade places. */
+  swap: () => { tone(500, 0.1, 'sine', 0.035, 0, 800); tone(800, 0.1, 'sine', 0.03, 0.05, 500); },
+  /** A group clears. Each step of a chain plays a little higher. */
+  match: (chain: number, size: number) => {
+    const f = 523.25 * Math.pow(2, Math.min(chain - 1, 8) / 12 * 2);
+    tone(f, 0.12, 'triangle', 0.06);
+    tone(f * 1.5, 0.14, 'triangle', 0.04, 0.06);
+    if (size >= 4) tone(f * 2, 0.16, 'sine', 0.035, 0.12);
+    puff(2500, 0.08, 0.025);
+  },
+  /** Pieces land after falling. */
+  land: () => tone(240, 0.05, 'sine', 0.025, 0, 160),
+  /** A special block appears. */
+  made: () => [784, 988, 1175].forEach((f, i) => tone(f, 0.14, 'sine', 0.045, i * 0.05)),
+  /** A row or column blast zooms across. */
+  zap: () => { tone(1400, 0.22, 'sawtooth', 0.02, 0, 300); puff(3000, 0.2, 0.04); },
+  /** A bomb goes off: a soft boom. */
+  boom: () => { tone(120, 0.35, 'triangle', 0.08, 0, 45); puff(300, 0.4, 0.12); puff(1200, 0.15, 0.04); },
+  /** The sun sweeps away one kind: a bright sparkle. */
+  sun: () => [1047, 1319, 1568, 2093, 1568, 2093].forEach((f, i) => tone(f, 0.18, 'sine', 0.035, i * 0.06)),
+  /** A crop in the order is done. */
+  ding: () => { tone(1319, 0.25, 'sine', 0.05); tone(1976, 0.3, 'sine', 0.025, 0.05); },
+  /** The board mixes itself up. */
+  shuffle: () => { for (let i = 0; i < 6; i++) tone(400 + i * 120, 0.06, 'triangle', 0.03, i * 0.04); },
+  /** The order is filled: a happy little fanfare. */
+  fanfare: () => [523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.5 : 0.16, 'triangle', 0.07, i * 0.11)),
+  /** Out of moves: a gentle two-note ending, nothing sad. */
+  done: () => { tone(659, 0.2, 'triangle', 0.05); tone(523, 0.35, 'triangle', 0.05, 0.18); },
   cluck: () => { tone(760, 0.05, 'square', 0.03); tone(640, 0.06, 'square', 0.03, 0.07); },
 };

@@ -6,7 +6,7 @@ import { baked, freeze, resFor } from '../art/bake';
 import { CropKind, ItemId } from '../game/items';
 import { store } from '../game/store';
 import { settings, Difficulty } from '../settings';
-import { sfx, unlockAudio } from '../sfx';
+import { sfx, music, unlockAudio } from '../sfx';
 import { topBar, introCard, rewardCard, leave, restartOnResize, describe, Together, togetherResult } from './mini';
 import { LiveState, playerOrder, seeded } from '../net/live';
 
@@ -90,6 +90,8 @@ export class CropSwapScene extends Phaser.Scene {
   private together: Together | null = null;
   private live: LiveState | null = null;
   private ended = false;
+  /** Order crops already filled, so each plays its ding once. */
+  private goalsDone = new Set<CropKind>();
 
   constructor() {
     super('CropSwap');
@@ -156,6 +158,7 @@ export class CropSwapScene extends Phaser.Scene {
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
     this.input.on('pointerup', () => this.onUp());
     this.input.keyboard?.on('keydown-ESC', () => this.finish(true));
+    this.events.once('shutdown', () => music.stop());
 
     this.together = new Together(this, 'swap', 'Crop Swap', {
       onStart: (l) => this.startTogether(l),
@@ -189,6 +192,7 @@ export class CropSwapScene extends Phaser.Scene {
     this.moves = L.moves;
     const pool = [...CROPS];
     this.goals = [];
+    this.goalsDone = new Set();
     for (let i = 0; i < L.goals; i++) {
       const crop = pool.splice(Math.floor(rand() * pool.length), 1)[0];
       const scale = players > 1 ? Math.round(players * 0.8 * 10) / 10 : 1;
@@ -200,6 +204,7 @@ export class CropSwapScene extends Phaser.Scene {
 
   private start() {
     unlockAudio();
+    music.play('swap');
     this.ui.forEach((o) => o.destroy());
     this.ui = [];
     this.phase = 'play';
@@ -295,6 +300,10 @@ export class CropSwapScene extends Phaser.Scene {
     const prog = this.progress();
     this.goals.forEach((goal, i) => {
       const n = prog[goal.crop];
+      if (n >= goal.need && !this.goalsDone.has(goal.crop)) {
+        this.goalsDone.add(goal.crop);
+        if (this.phase === 'play') sfx.ding();
+      }
       const t = this.goalTexts[i];
       if (!t) return;
       t.setText(n >= goal.need ? `${goal.need}/${goal.need} ✓` : `${n}/${goal.need}`);
@@ -444,11 +453,13 @@ export class CropSwapScene extends Phaser.Scene {
     }
     if (sp === 'sun') g.fillRect(this.bx, this.by, this.cs * n, this.cs * n);
     this.tweens.add({ targets: g, alpha: 0, duration: 450, onComplete: () => g.destroy() });
-    sfx.swish();
+    if (sp === 'bomb') sfx.boom();
+    else if (sp === 'sun') sfx.sun();
+    else sfx.zap();
   }
 
-  /** Pop the cleared pieces and count the crops. */
-  private async pop(clear: Set<number>) {
+  /** Pop the cleared pieces and count the crops. `chain` (with the biggest group) picks the match sound. */
+  private async pop(clear: Set<number>, chain = 0, biggest = 0) {
     const waits: Promise<void>[] = [];
     for (const key of clear) {
       const t = this.tileAt(key);
@@ -458,7 +469,8 @@ export class CropSwapScene extends Phaser.Scene {
       this.grid[Math.floor(key / this.n)][key % this.n] = null;
       waits.push(this.tween({ targets: t.g, scale: 0, alpha: 0.4, duration: 180, ease: 'Back.easeIn' }).then(() => t.g.destroy()));
     }
-    sfx.pop();
+    if (chain > 0) sfx.match(chain, biggest);
+    else sfx.pop();
     await Promise.all(waits);
     this.updatePanel();
   }
@@ -487,6 +499,7 @@ export class CropSwapScene extends Phaser.Scene {
       }
     }
     await Promise.all(waits);
+    if (waits.length) sfx.land();
   }
 
   private drop(t: Tile, row: number, dist: number) {
@@ -539,7 +552,7 @@ export class CropSwapScene extends Phaser.Scene {
       }
       this.spread(clear, keep);
       if (combo >= 2) this.cheer(combo);
-      await this.pop(clear);
+      await this.pop(clear, combo, Math.max(...groups.map((g) => g.length)));
       for (const m of make) {
         this.tileAt(m.key)?.g.destroy();
         const r = Math.floor(m.key / this.n);
@@ -548,7 +561,7 @@ export class CropSwapScene extends Phaser.Scene {
         this.grid[r][c] = t;
         t.g.setScale(0.3);
         void this.tween({ targets: t.g, scale: 1, duration: 260, ease: 'Back.easeOut' });
-        sfx.catch();
+        sfx.made();
       }
       await this.fall();
       swapped = [];
@@ -570,6 +583,7 @@ export class CropSwapScene extends Phaser.Scene {
   private async shuffle() {
     const p = this.center((this.n - 1) / 2, (this.n - 1) / 2);
     const t = text(this, p.x, p.y, 'Shuffle!', 30, hex(C.cream), 700).setDepth(30);
+    sfx.shuffle();
     t.setStroke(hex(C.woodDark), u(6));
     this.tweens.add({ targets: t, alpha: 0, delay: 700, duration: 300, onComplete: () => t.destroy() });
     const all = this.grid.flat().filter((x): x is Tile => !!x);
@@ -655,7 +669,7 @@ export class CropSwapScene extends Phaser.Scene {
     if (!ta || !tb) return;
     this.busy = true;
     this.touched();
-    sfx.swish();
+    sfx.swap();
     const n = this.n;
     const ka = a.r * n + a.c;
     const kb = b.r * n + b.c;
@@ -772,6 +786,8 @@ export class CropSwapScene extends Phaser.Scene {
     const met = this.goalsMet();
     const reward = this.rewardFor(this.got, met);
     const total = CROPS.reduce((t, c) => t + this.got[c], 0);
+    music.stop();
+    met ? sfx.fanfare() : sfx.done();
     if (total > 0) store.event(`${met ? 'filled a Crop Swap order' : `gathered ${total} crops in Crop Swap`} (+${describe(reward)})`);
     const line = met
       ? `Order filled with ${this.moves} ${this.moves === 1 ? 'move' : 'moves'} to spare! Bonus crops added.`
@@ -783,6 +799,7 @@ export class CropSwapScene extends Phaser.Scene {
 
   private startTogether(l: LiveState) {
     unlockAudio();
+    music.play('swap');
     this.ui.forEach((o) => o.destroy());
     this.ui = [];
     this.live = l;
@@ -805,6 +822,8 @@ export class CropSwapScene extends Phaser.Scene {
       this.phase = 'result';
       this.select(null);
       this.status.setText('');
+      music.stop();
+      this.goalsMet() ? sfx.fanfare() : sfx.done();
       this.ui = togetherResult(this, l, this.goalsMet() ? 'Family order filled!' : 'Crop Swap together', l.result ?? {}, 'crops', l.reward ?? {}, false);
       return;
     }
@@ -849,6 +868,8 @@ export class CropSwapScene extends Phaser.Scene {
     }
     if (!this.scene.isActive()) return;
     this.status.setText('');
+    music.stop();
+    met ? sfx.fanfare() : sfx.done();
     const shown = first ? reward : store.live?.reward ?? reward;
     this.ui = togetherResult(this, l, met ? 'Family order filled!' : 'Crop Swap together', scores, 'crops', shown, first);
   }
