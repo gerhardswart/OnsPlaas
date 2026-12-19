@@ -10,6 +10,8 @@ import { buildWoods, WOODS_PROPS, WOODS_AREAS } from '../world/woods';
 import { loadLook } from '../save';
 import { store, ActResult, EMOTES, EMOTE_MS, mapOf } from '../game/store';
 import { sfx, unlockAudio } from '../sfx';
+import { settings } from '../settings';
+import { u } from '../ui';
 import type { UIScene } from './UIScene';
 import type { Member } from '../net/remote';
 import { CROP_DEFS, CropKind } from '../game/items';
@@ -43,6 +45,10 @@ interface Target {
 
 const T = TILE;
 const RADIUS = T * 0.28;
+/** The joystick circle, in CSS pixels: its size, the wiggle it ignores, and how long a press still counts as a tap. */
+const STICK_R = 54;
+const STICK_DEAD = 8;
+const TAP_MS = 350;
 /** How close (from the feet to the edge of a thing) the farmer must be to use it. */
 const REACH = T * 0.8;
 /** Walk this close to the edge of the map on the path, and you go to the next map. */
@@ -120,6 +126,12 @@ export class FarmScene extends Phaser.Scene {
   /** Things to hit in the woods, and the time until this farmer's next attack. */
   private targets: Target[] = [];
   private atkCd = 0;
+  /**
+   * Joystick walking: where the finger went down (the circle's middle) and where it is now, in screen pixels.
+   * Until the finger moves a little it may still be a tap on something, like a plot or the well.
+   */
+  private stick: { id: number; sx: number; sy: number; x: number; y: number; t0: number; moved: boolean } | null = null;
+  private stickG!: Phaser.GameObjects.Graphics;
 
   constructor() {
     super('Farm');
@@ -147,6 +159,7 @@ export class FarmScene extends Phaser.Scene {
     this.walkKey = '';
     this.targets = [];
     this.atkCd = 0;
+    this.stick = null;
 
     const ground = this.add.graphics().setDepth(-10);
     if (this.onFarm) drawGround(ground, this.ground);
@@ -216,12 +229,22 @@ export class FarmScene extends Phaser.Scene {
     this.keys = kb.addKeys('up,down,left,right,w,a,s,d') as FarmScene['keys'];
     kb.on('keydown-SPACE', () => this.actInFront());
     kb.on('keydown-E', () => this.actInFront());
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onTap(p));
+    // The joystick is drawn in screen space, on top of the farm
+    this.stickG = this.add.graphics().setScrollFactor(0).setDepth(40000);
+    // A second finger, so a button (like the Sword) can be pressed while the other thumb walks
+    if (this.input.manager.pointersTotal < 3) this.input.addPointer(1);
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (settings.walk === 'stick') this.stickDown(p);
+      else this.onTap(p);
+    });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (settings.walk === 'stick') return this.stickMove(p);
       if (!p.isDown || this.job || this.ui.isPointerOverUI(p)) return;
       const w = this.toWorld(p);
       this.setTarget(w.x, w.y);
     });
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.stickUp(p));
+    this.input.on('pointerupoutside', (p: Phaser.Input.Pointer) => this.stickUp(p));
 
     const cam = this.cameras.main;
     cam.setBounds(0, 0, MAP_W * T, MAP_H * T);
@@ -494,25 +517,120 @@ export class FarmScene extends Phaser.Scene {
     return this.cameras.main.getWorldPoint(p.x, p.y);
   }
 
+  /** Tap to walk: tap a thing to walk to it and use it, or open ground to walk there. */
   private onTap(p: Phaser.Input.Pointer) {
     unlockAudio();
     if (this.ui.isPointerOverUI(p)) return;
     const { x: wx, y: wy } = this.toWorld(p);
-    const tx = Math.floor(wx / T);
-    const ty = Math.floor(wy / T);
-    const prop = this.propAt(wx, wy);
-    if (prop) return this.startJob({ kind: 'prop', prop, rect: { x: prop.x * T, y: prop.y * T, w: prop.w * T, h: prop.h * T } });
-    if (this.onFarm && store.plot(tx, ty)) return this.startJob({ kind: 'plot', tx, ty, rect: { x: tx * T, y: ty * T, w: T, h: T } });
-    if (this.ground[ty]?.[tx] === 'b') {
-      const sign = PROPS.find((q) => q.kind === 'sign')!;
-      return this.startJob({ kind: 'prop', prop: sign, rect: { x: tx * T, y: ty * T, w: T, h: T } });
-    }
-    if (this.ground[ty]?.[tx] === 'w') {
-      return this.startJob({ kind: 'pond', rect: { x: tx * T, y: ty * T, w: T, h: T } });
-    }
+    if (this.tapThing(wx, wy)) return;
     this.job = null;
     this.highlight.clear();
     this.setTarget(wx, wy);
+  }
+
+  /** If there is something to use at this spot, walk over and use it. False on open ground. */
+  private tapThing(wx: number, wy: number) {
+    const tx = Math.floor(wx / T);
+    const ty = Math.floor(wy / T);
+    const prop = this.propAt(wx, wy);
+    if (prop) this.startJob({ kind: 'prop', prop, rect: { x: prop.x * T, y: prop.y * T, w: prop.w * T, h: prop.h * T } });
+    else if (this.onFarm && store.plot(tx, ty)) this.startJob({ kind: 'plot', tx, ty, rect: { x: tx * T, y: ty * T, w: T, h: T } });
+    else if (this.ground[ty]?.[tx] === 'b') {
+      const sign = PROPS.find((q) => q.kind === 'sign')!;
+      this.startJob({ kind: 'prop', prop: sign, rect: { x: tx * T, y: ty * T, w: T, h: T } });
+    } else if (this.ground[ty]?.[tx] === 'w') this.startJob({ kind: 'pond', rect: { x: tx * T, y: ty * T, w: T, h: T } });
+    else return false;
+    return true;
+  }
+
+  // ---------- Joystick walking ----------
+
+  /** A finger goes down: the joystick circle appears right there. */
+  private stickDown(p: Phaser.Input.Pointer) {
+    unlockAudio();
+    if (this.stick || this.switching || this.ui.isPointerOverUI(p)) return;
+    this.stick = { id: p.id, sx: p.x, sy: p.y, x: p.x, y: p.y, t0: this.time.now, moved: false };
+  }
+
+  private stickMove(p: Phaser.Input.Pointer) {
+    const s = this.stick;
+    if (!s || p.id !== s.id) return;
+    s.x = p.x;
+    s.y = p.y;
+    const dx = s.x - s.sx;
+    const dy = s.y - s.sy;
+    const d = Math.hypot(dx, dy);
+    if (!s.moved && d > u(STICK_DEAD)) {
+      // Walking now: drop any walk-to-and-use that was going on
+      s.moved = true;
+      this.target = null;
+      this.job = null;
+      this.marker.clear();
+      this.highlight.clear();
+    }
+    // Pulled past the edge: the circle follows the finger
+    const R = u(STICK_R);
+    if (d > R) {
+      s.sx += (dx / d) * (d - R);
+      s.sy += (dy / d) * (d - R);
+    }
+  }
+
+  /** The finger lifts. A quick tap that did not move still uses the thing under it. */
+  private stickUp(p: Phaser.Input.Pointer) {
+    const s = this.stick;
+    if (!s || p.id !== s.id) return;
+    this.stick = null;
+    this.stickG.clear();
+    if (!s.moved && this.time.now - s.t0 < TAP_MS && !this.ui.panelOpen && !this.switching) {
+      const w = this.cameras.main.getWorldPoint(s.sx, s.sy);
+      this.tapThing(w.x, w.y);
+    }
+  }
+
+  /** Which way (and how hard, 0 to 1) the joystick is pushed. */
+  private stickDir() {
+    const s = this.stick;
+    if (!s || !s.moved) return null;
+    const dx = s.x - s.sx;
+    const dy = s.y - s.sy;
+    const d = Math.hypot(dx, dy);
+    const dead = u(STICK_DEAD);
+    if (d <= dead) return { x: 0, y: 0 };
+    // Most of the circle is full speed, so small hands do not have to stretch
+    const pace = Math.min(1, (d - dead) / (u(STICK_R) * 0.6 - dead));
+    return { x: (dx / d) * pace, y: (dy / d) * pace };
+  }
+
+  /** Draw the joystick circle and knob where the finger is (screen pixels, undoing the camera zoom). */
+  private drawStick() {
+    const g = this.stickG;
+    g.clear();
+    const s = this.stick;
+    if (!s || (!s.moved && this.time.now - s.t0 < 120)) return;
+    const cam = this.cameras.main;
+    const z = cam.zoom;
+    const cx = cam.width / 2;
+    const cy = cam.height / 2;
+    const at = (x: number, y: number) => ({ x: cx + (x - cx) / z, y: cy + (y - cy) / z });
+    const b = at(s.sx, s.sy);
+    const R = u(STICK_R) / z;
+    let kx = s.x - s.sx;
+    let ky = s.y - s.sy;
+    const d = Math.hypot(kx, ky);
+    if (d > u(STICK_R)) {
+      kx = (kx / d) * u(STICK_R);
+      ky = (ky / d) * u(STICK_R);
+    }
+    const k = at(s.sx + kx, s.sy + ky);
+    g.fillStyle(C.ink, 0.22);
+    g.fillCircle(b.x, b.y, R);
+    g.lineStyle(u(3) / z, C.cream, 0.85);
+    g.strokeCircle(b.x, b.y, R);
+    g.fillStyle(0x000000, 0.18);
+    g.fillCircle(k.x, k.y + u(3) / z, R * 0.45);
+    g.fillStyle(C.cream, 0.95);
+    g.fillCircle(k.x, k.y, R * 0.45);
   }
 
   /** Walk to the nearest spot beside the thing, then do it. */
@@ -850,6 +968,8 @@ export class FarmScene extends Phaser.Scene {
 
   /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
   goMini(key: 'Fishing' | 'Kitchen' | 'Roundup' | 'HarvestRush', data?: { join?: boolean }) {
+    this.stick = null;
+    this.stickG.clear();
     this.job = null;
     this.target = null;
     this.marker.clear();
@@ -955,8 +1075,16 @@ export class FarmScene extends Phaser.Scene {
     const k = this.keys;
     let dx = (k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0);
     let dy = (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0);
-    if (this.ui.panelOpen || this.switching) dx = dy = 0;
-    if (dx || dy) {
+    if (this.ui.panelOpen || this.switching) {
+      dx = dy = 0;
+      this.stick = null;
+    }
+    const st = dx || dy ? null : this.stickDir();
+    if (st) {
+      // Joystick: walk the way it is pushed. Walking over plots plants, waters and harvests as usual.
+      dx = st.x;
+      dy = st.y;
+    } else if (dx || dy) {
       this.target = null;
       this.job = null;
       this.marker.clear();
@@ -978,8 +1106,11 @@ export class FarmScene extends Phaser.Scene {
     }
     const len = Math.hypot(dx, dy);
     if (len > 0) {
-      dx /= len;
-      dy /= len;
+      // Keys and taps walk at full speed; a gentle push on the joystick walks slower
+      if (len > 1 || !st) {
+        dx /= len;
+        dy /= len;
+      }
       const step = WALK_SPEED * T * dt;
       const nx = this.player.x + dx * step;
       const ny = this.player.y + dy * step;
@@ -1013,6 +1144,7 @@ export class FarmScene extends Phaser.Scene {
       }
     } else this.stepT = 0.08;
     this.drawHeld(time);
+    this.drawStick();
     this.myBubble?.setPosition(this.player.x, this.player.y - T * 1.25).setDepth(10001 + this.player.y);
     this.walkOverField();
     this.autoAttack(dt);

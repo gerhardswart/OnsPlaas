@@ -517,7 +517,7 @@ export class UIScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
     const pw = Math.min(W - u(24), u(560));
-    const ph = Math.min(H - u(24), u(kind === 'store' ? 520 : kind === 'family' || kind === 'projects' ? 560 : 440));
+    const ph = Math.min(H - u(24), u(kind === 'store' ? 576 : kind === 'family' || kind === 'projects' ? 560 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
     const card = this.add.graphics();
@@ -590,7 +590,7 @@ export class UIScene extends Phaser.Scene {
     const s = store.s;
     const cols = a.w / DPR < 380 ? 2 : 3;
     const cw = a.w / cols;
-    const ch = Math.min(u(80), (a.h - u(110)) / Math.ceil(ITEM_IDS.length / cols));
+    const ch = Math.min(u(80), (a.h - u(166)) / Math.ceil(ITEM_IDS.length / cols));
     ITEM_IDS.forEach((id, i) => {
       const x = a.x + (i % cols) * cw;
       const y = a.y + Math.floor(i / cols) * ch;
@@ -619,6 +619,14 @@ export class UIScene extends Phaser.Scene {
         saveSettings(settings);
         this.open('store');
       }, { w: bw, size: 14, fill: 0xeadfc8, color: hex(C.ink) }),
+    );
+    // How this farmer walks: tap a spot, or drag the joystick circle (keys work either way)
+    c.add(
+      button(this, a.x + a.w / 2, by2 - u(56), settings.walk === 'stick' ? 'Walk: joystick' : 'Walk: tap a spot', () => {
+        settings.walk = settings.walk === 'stick' ? 'tap' : 'stick';
+        saveSettings(settings);
+        this.open('store');
+      }, { w: bw * 2 + 12, size: 14, fill: 0xeadfc8, color: hex(C.ink) }),
     );
   }
 
