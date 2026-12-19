@@ -25,7 +25,11 @@ the same map, and the signpost by the way out shows who is on the other one. In 
 screen switches to combat mode: a health bar and big **Sword** and **Bow** buttons. Hold a weapon and
 your farmer attacks by themselves when something is in reach (the sword is strong and close, the bow is
 weak and slow but reaches far). Practise on the dummy in Die Kamp; the family sees your swings and
-arrows. Monsters and Christoffel the boss come next.
+arrows. Monsters (Doringbol, Distelspringer and Knorstomp) chase you when you come near; a bump costs a
+heart, hearts come back slowly or all at once by the campfire, and with no hearts left you faint and wake
+up at the campfire, keeping everything. Beaten monsters drop a random item into the storehouse. Beat them
+all and Christoffel wakes up in Die Grot; beat him and everyone goes home while the woods reset. (For now
+each player has their own monsters; sharing them with the family comes next.)
 
 Phase 3 added Harvest Rush, Kitchen Rush, Animal Round-up, family projects (the bridge and
 the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined

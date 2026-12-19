@@ -831,6 +831,16 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** A short message across the top of the screen. */
+  /** A big message in the middle of the screen, for big moments in the woods. */
+  banner(msg: string, ms = 2600) {
+    const t = text(this, this.scale.width / 2, this.scale.height * 0.36, msg, 30, hex(C.cream), 700).setDepth(210);
+    t.setStroke(hex(0x3a2a1a), u(7));
+    t.setWordWrapWidth(this.scale.width - u(40), true);
+    t.setScale(0.4);
+    this.tweens.add({ targets: t, scale: 1, duration: 260, ease: 'Back.Out' });
+    this.tweens.add({ targets: t, alpha: 0, delay: ms - 500, duration: 500, onComplete: () => t.destroy() });
+  }
+
   say(msg: string) {
     this.flash?.destroy();
     const t = text(this, this.scale.width / 2, this.scale.height * 0.2, msg, 17, hex(C.cream), 700).setDepth(200);
@@ -849,8 +859,9 @@ function titleFor(k: PanelKind) {
 
 /** The hint line in Die Bos, the woods. */
 function woodsHint(tool: string | null) {
-  if (tool === 'sword') return 'Walk close to the practice dummy: you swing by yourself';
-  if (tool === 'bow') return 'Stand near the dummy: you shoot by yourself, but arrows are weak';
+  if (store.health <= 2 && store.health < store.maxHealth) return 'Low on hearts: rest by the campfire in Die Kamp';
+  if (tool === 'sword') return 'Walk close to a monster: you swing by yourself';
+  if (tool === 'bow') return 'Keep a little away from monsters: you shoot by yourself';
   return 'Tap Sword or Bow to hold a weapon';
 }
 
