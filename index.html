@@ -16,7 +16,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
-      html, body { margin: 0; height: 100%; background: #2f5d3a; overflow: hidden; }
+      html, body { margin: 0; height: 100%; background: #2f5d3a; overflow: hidden; overscroll-behavior: none; }
+      body { position: fixed; inset: 0; }
       body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
       #game { position: fixed; inset: 0; }
       #game canvas { display: block; }

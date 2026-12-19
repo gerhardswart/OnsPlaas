@@ -141,7 +141,9 @@ export class FarmScene extends Phaser.Scene {
     kb.on('keydown-E', () => this.actInFront());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onTap(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (p.isDown && !this.job && !this.ui.isPointerOverUI(p)) this.setTarget(p.worldX, p.worldY);
+      if (!p.isDown || this.job || this.ui.isPointerOverUI(p)) return;
+      const w = this.toWorld(p);
+      this.setTarget(w.x, w.y);
     });
 
     const cam = this.cameras.main;
@@ -211,11 +213,19 @@ export class FarmScene extends Phaser.Scene {
     return PROPS.find((p) => wx >= p.x * T && wx <= (p.x + p.w) * T && wy >= p.y * T - T * 0.5 && wy <= (p.y + p.h) * T);
   }
 
+  /**
+   * Where on the farm a finger or mouse is. Worked out from the camera every time:
+   * Phaser only fills in pointer.worldX when the tap hits an interactive object, so
+   * on open ground it held screen pixels and taps landed in the wrong place.
+   */
+  private toWorld(p: Phaser.Input.Pointer) {
+    return this.cameras.main.getWorldPoint(p.x, p.y);
+  }
+
   private onTap(p: Phaser.Input.Pointer) {
     unlockAudio();
     if (this.ui.isPointerOverUI(p)) return;
-    const wx = p.worldX;
-    const wy = p.worldY;
+    const { x: wx, y: wy } = this.toWorld(p);
     const tx = Math.floor(wx / T);
     const ty = Math.floor(wy / T);
     const prop = this.propAt(wx, wy);

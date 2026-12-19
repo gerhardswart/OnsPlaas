@@ -38,9 +38,25 @@ async function start() {
   // Handy for testing from the browser console: onsPlaas.store.s shows the farm.
   (window as unknown as { onsPlaas: unknown }).onsPlaas = { game, store };
 
-  window.addEventListener('resize', () => {
-    game.scale.resize(window.innerWidth * DPR, window.innerHeight * DPR);
-  });
+  // Keep the canvas matched to the visible screen. Mobile browsers (Chrome, Brave) change the
+  // visible height as their toolbars slide in and out, sometimes without a resize event.
+  const host = document.getElementById('game')!;
+  const fit = () => {
+    const w = host.clientWidth || window.innerWidth;
+    const h = host.clientHeight || window.innerHeight;
+    if (Math.round(game.scale.width) !== Math.round(w * DPR) || Math.round(game.scale.height) !== Math.round(h * DPR)) {
+      game.scale.resize(w * DPR, h * DPR);
+    }
+    game.scale.updateBounds();
+  };
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', () => setTimeout(fit, 200));
+  window.visualViewport?.addEventListener('resize', fit);
+  new ResizeObserver(fit).observe(host);
+  // Re-read where the canvas is on the page just before every tap, so a finger always
+  // lands where it touches even if the page moved under it.
+  window.addEventListener('pointerdown', () => game.scale.updateBounds(), { capture: true });
+  window.addEventListener('scroll', () => window.scrollTo(0, 0));
 }
 
 start();
