@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { C, hex } from '../art/palette';
 import { text, u } from '../ui';
 import { drawCrop } from '../art/world';
+import { baked, freeze, resFor } from '../art/bake';
 import { CropKind, ItemId } from '../game/items';
 import { store } from '../game/store';
 import { settings, Difficulty } from '../settings';
@@ -36,6 +37,7 @@ const ORDER_BONUS = 2;
  * off when a group is cleared next to them, when tapped or swapped, or when another blast hits them.
  */
 type Special = 'h' | 'v' | 'bomb' | 'sun' | null;
+type G = Phaser.GameObjects.Graphics;
 
 interface Tile {
   /** Index into PIECES, or -1 for a special block. */
@@ -122,6 +124,7 @@ export class CropSwapScene extends Phaser.Scene {
     sky.fillRect(0, H * 0.35, W, H);
     sky.fillStyle(C.grassB, 1);
     for (let i = 0; i < 40; i++) sky.fillCircle((i * 97) % W, H * 0.35 + ((i * 53) % (H * 0.65)), u(10));
+    freeze(sky, { x: 0, y: 0, w: W, h: H });
 
     // Lay out the order panel and the board: side by side in landscape, stacked in portrait
     const land = W > H * 1.15;
@@ -225,6 +228,7 @@ export class CropSwapScene extends Phaser.Scene {
         g.fillRect(this.bx + c * this.cs, this.by + r * this.cs, this.cs, this.cs);
       }
     }
+    freeze(g, { x: this.bx - pad, y: this.by - pad, w: size + pad * 2, h: size + pad * 2 + u(5) });
   }
 
   /** The order card: moves left and how far along each crop is. */
@@ -316,89 +320,23 @@ export class CropSwapScene extends Phaser.Scene {
     return this.goals.every((g) => prog[g.crop] >= g.need);
   }
 
-  /** A board piece drawn centred at (x, y), `size` wide. Returns a container. */
+  /** A board piece drawn centred at (x, y), `size` wide. Returns a container. Pieces are baked once per kind and size. */
   private pieceIcon(k: number, x: number, y: number, size: number, sp: Special = null) {
     const c = this.add.container(x, y);
-    if (sp === 'sun') {
-      const g = this.add.graphics();
-      const r = size * 0.27;
-      g.fillStyle(0xf7a823, 1);
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2;
-        const a1 = a - 0.18;
-        const a2 = a + 0.18;
-        g.fillTriangle(Math.cos(a1) * r, Math.sin(a1) * r, Math.cos(a2) * r, Math.sin(a2) * r, Math.cos(a) * r * 1.6, Math.sin(a) * r * 1.6);
-      }
-      g.fillStyle(C.gold, 1);
-      g.fillCircle(0, 0, r);
-      g.fillStyle(C.fireLight, 1);
-      g.fillCircle(-r * 0.15, -r * 0.15, r * 0.7);
-      g.fillStyle(C.white, 0.8);
-      g.fillCircle(-r * 0.4, -r * 0.4, r * 0.2);
-      c.add(g);
-      return c;
-    }
-    if (sp === 'bomb') {
-      const g = this.add.graphics();
-      const r = size * 0.27;
-      g.lineStyle(size * 0.06, C.trunk, 1);
-      g.beginPath();
-      g.moveTo(r * 0.5, -r * 0.8);
-      g.lineTo(r * 0.9, -r * 1.3);
-      g.strokePath();
-      g.fillStyle(C.fire, 1);
-      g.fillCircle(r * 0.95, -r * 1.4, size * 0.08);
-      g.fillStyle(C.fireLight, 1);
-      g.fillCircle(r * 0.95, -r * 1.4, size * 0.045);
-      g.fillStyle(0x4a3f5c, 1);
-      g.fillCircle(0, r * 0.15, r);
-      g.fillStyle(0x6b5f80, 1);
-      g.fillCircle(-r * 0.3, -r * 0.15, r * 0.4);
-      g.fillStyle(C.white, 0.7);
-      g.fillCircle(-r * 0.4, -r * 0.3, r * 0.15);
-      c.add(g);
-      return c;
-    }
     if (sp) {
-      // A row or column blast: a gold badge with arrows pointing the way it clears
-      const a = this.add.graphics();
-      const r = size * 0.3;
-      a.fillStyle(C.gold, 0.35);
-      a.fillCircle(0, 0, size * 0.44);
-      a.fillStyle(0x4aa3d8, 1);
-      a.fillCircle(0, 0, r);
-      a.fillStyle(C.waterLight, 1);
-      a.fillCircle(-r * 0.25, -r * 0.25, r * 0.45);
-      const t = size * 0.16;
-      const e = size * 0.47;
-      const tri = (dx: number, dy: number) => {
-        // An arrow head pointing out from the middle, at the edge of the cell
-        const px = dx * e;
-        const py = dy * e;
-        const bx = dx * (e - t * 1.3);
-        const by = dy * (e - t * 1.3);
-        a.fillTriangle(px, py, bx - dy * t, by - dx * t, bx + dy * t, by + dx * t);
-      };
-      a.fillStyle(C.gold, 1);
-      if (sp === 'h') {
-        a.fillRect(-e + t, -size * 0.05, (e - t) * 2, size * 0.1);
-        tri(-1, 0), tri(1, 0);
-      } else {
-        a.fillRect(-size * 0.05, -e + t, size * 0.1, (e - t) * 2);
-        tri(0, -1), tri(0, 1);
-      }
-      c.add(a);
+      const S = Math.round(size);
+      c.add(baked(this, `swap:${sp}:${S}`, { x: -S * 0.7, y: -S * 0.7, w: S * 1.4, h: S * 1.4 }, 1, (g) => drawSpecial(g, sp, S)));
       return c;
     }
-    const g = this.add.graphics();
     const piece = PIECES[k];
-    if (piece === 'flower') drawFlower(g);
-    else if (piece === 'clover') drawClover(g);
-    else if (piece === 'pebble') drawPebble(g);
-    else drawCrop(g, piece, 2);
     const s = size / 48;
-    g.setScale(s).setPosition(-24 * s, -24 * s);
-    c.add(g);
+    const art = baked(this, `swap:${piece}`, { x: -24, y: -24, w: 96, h: 96 }, resFor(s), (g) => {
+      if (piece === 'flower') drawFlower(g);
+      else if (piece === 'clover') drawClover(g);
+      else if (piece === 'pebble') drawPebble(g);
+      else drawCrop(g, piece, 2);
+    });
+    c.add(art.setArtScale(s).setPosition(-24 * s, -24 * s));
     return c;
   }
 
@@ -1034,4 +972,70 @@ function drawPebble(g: Phaser.GameObjects.Graphics) {
   g.fillStyle(C.rockLight, 1);
   g.fillEllipse(20, 18, 7, 4);
   g.fillEllipse(14, 27, 5, 3);
+}
+
+/** A special block (sun, bomb, row or column blast), drawn centred on (0, 0), `size` wide. */
+function drawSpecial(g: G, sp: NonNullable<Special>, size: number) {
+  if (sp === 'sun') {
+    const r = size * 0.27;
+    g.fillStyle(0xf7a823, 1);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const a1 = a - 0.18;
+      const a2 = a + 0.18;
+      g.fillTriangle(Math.cos(a1) * r, Math.sin(a1) * r, Math.cos(a2) * r, Math.sin(a2) * r, Math.cos(a) * r * 1.6, Math.sin(a) * r * 1.6);
+    }
+    g.fillStyle(C.gold, 1);
+    g.fillCircle(0, 0, r);
+    g.fillStyle(C.fireLight, 1);
+    g.fillCircle(-r * 0.15, -r * 0.15, r * 0.7);
+    g.fillStyle(C.white, 0.8);
+    g.fillCircle(-r * 0.4, -r * 0.4, r * 0.2);
+    return;
+  }
+  if (sp === 'bomb') {
+    const r = size * 0.27;
+    g.lineStyle(size * 0.06, C.trunk, 1);
+    g.beginPath();
+    g.moveTo(r * 0.5, -r * 0.8);
+    g.lineTo(r * 0.9, -r * 1.3);
+    g.strokePath();
+    g.fillStyle(C.fire, 1);
+    g.fillCircle(r * 0.95, -r * 1.4, size * 0.08);
+    g.fillStyle(C.fireLight, 1);
+    g.fillCircle(r * 0.95, -r * 1.4, size * 0.045);
+    g.fillStyle(0x4a3f5c, 1);
+    g.fillCircle(0, r * 0.15, r);
+    g.fillStyle(0x6b5f80, 1);
+    g.fillCircle(-r * 0.3, -r * 0.15, r * 0.4);
+    g.fillStyle(C.white, 0.7);
+    g.fillCircle(-r * 0.4, -r * 0.3, r * 0.15);
+    return;
+  }
+  // A row or column blast: a gold badge with arrows pointing the way it clears
+  const r = size * 0.3;
+  g.fillStyle(C.gold, 0.35);
+  g.fillCircle(0, 0, size * 0.44);
+  g.fillStyle(0x4aa3d8, 1);
+  g.fillCircle(0, 0, r);
+  g.fillStyle(C.waterLight, 1);
+  g.fillCircle(-r * 0.25, -r * 0.25, r * 0.45);
+  const t = size * 0.16;
+  const e = size * 0.47;
+  const tri = (dx: number, dy: number) => {
+    // An arrow head pointing out from the middle, at the edge of the cell
+    const px = dx * e;
+    const py = dy * e;
+    const bx = dx * (e - t * 1.3);
+    const by = dy * (e - t * 1.3);
+    g.fillTriangle(px, py, bx - dy * t, by - dx * t, bx + dy * t, by + dx * t);
+  };
+  g.fillStyle(C.gold, 1);
+  if (sp === 'h') {
+    g.fillRect(-e + t, -size * 0.05, (e - t) * 2, size * 0.1);
+    tri(-1, 0), tri(1, 0);
+  } else {
+    g.fillRect(-size * 0.05, -e + t, size * 0.1, (e - t) * 2);
+    tri(0, -1), tri(0, 1);
+  }
 }

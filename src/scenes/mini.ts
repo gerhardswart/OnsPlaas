@@ -113,7 +113,7 @@ export function describe(items: Partial<Record<ItemId, number>>) {
 /** Close the mini game and go back to the farm. */
 export function leave(scene: Phaser.Scene) {
   scene.scene.stop();
-  scene.scene.resume('Farm');
+  scene.scene.wake('Farm');
   scene.scene.wake('UI');
 }
 

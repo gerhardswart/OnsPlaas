@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { TILE, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { drawMob, drawHpBar } from '../art/monsters';
+import { Baked, resFor } from '../art/bake';
 import { Ground, isSolid, MAP_W, MAP_H } from '../world/map';
 import { CAMP } from '../world/woods';
 import { MobKind, MobDef, SPAWNS, BOSS_HOME, spawnCount, tuned } from '../game/monsters';
@@ -37,8 +38,12 @@ export interface Mob {
   walkT: number;
   frame: number;
   sig: string;
-  g: Phaser.GameObjects.Graphics;
+  /** The monster: a container (so it can be scaled and flipped freely) holding its baked picture. */
+  g: Phaser.GameObjects.Container;
+  art: Baked;
   bar: Phaser.GameObjects.Graphics;
+  /** The health shown on the bar, so it is only redrawn when it changes. */
+  barHp: number;
 }
 
 /** A farmer in the woods the monsters can go after: feet position, and whether to leave them alone. */
@@ -183,9 +188,12 @@ export class WoodsMonsters {
       walkT: 0,
       frame: 0,
       sig: '',
-      g: this.scene.add.graphics(),
+      g: this.scene.add.container(x, y),
+      art: new Baked(this.scene),
       bar: this.scene.add.graphics().setVisible(false),
+      barHp: -1,
     };
+    m.g.add(m.art);
     if (m.hp < def.hp) m.bar.setVisible(true);
     this.mobs.push(m);
     this.draw(m, 0);
@@ -618,12 +626,17 @@ export class WoodsMonsters {
     const sig = `${frame}|${m.mode === 'sleep'}`;
     if (sig !== m.sig) {
       m.sig = sig;
-      drawMob(m.g, m.kind, frame, m.mode === 'sleep');
+      const asleep = m.mode === 'sleep';
+      const res = resFor(this.scene.cameras.main.zoom);
+      m.art.show(`mob:${m.kind}:${frame}:${asleep}`, { x: -T * 2, y: -T * 3, w: T * 4, h: T * 3.5 }, res, (g) => drawMob(g, m.kind, frame, asleep));
     }
     if (Math.abs(m.vx) > 0.1 && m.mode !== 'sleep') m.g.scaleX = Math.sign(m.vx) * Math.abs(m.g.scaleX || 1);
     m.g.setPosition(m.x, m.y).setDepth(m.y).setAlpha(m.hurtT > 0 ? 0.45 : 1);
     if (m.bar.visible) {
-      drawHpBar(m.bar, Math.max(0, m.hp / m.def.hp), m.kind === 'christoffel' ? 70 : 30);
+      if (m.barHp !== m.hp) {
+        m.barHp = m.hp;
+        drawHpBar(m.bar, Math.max(0, m.hp / m.def.hp), m.kind === 'christoffel' ? 70 : 30);
+      }
       m.bar.setPosition(m.x, m.y - m.def.size * T - 10).setDepth(m.y + 1);
     }
     if (m.mode === 'sleep') {

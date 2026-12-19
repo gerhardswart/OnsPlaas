@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { C } from './palette';
+import { Baked, resFor } from './bake';
 
 /**
  * Player characters: original animal-folk farmers, drawn from simple shapes.
@@ -207,12 +208,17 @@ export function drawCritter(g: G, c: Critter, scarf: number, dir: Dir, frame: nu
   g.fillCircle(60, 44, 4);
 }
 
+/** The 96 box with room for ears, tails and spikes that reach past it. */
+const CRITTER_BOX = { x: -16, y: -24, w: BOX + 32, h: BOX + 28 };
+
 /**
- * A critter you can place in the world. Wraps a Graphics object and only
- * redraws when its direction or walk frame changes.
+ * A critter you can place in the world. Shows baked art (one texture per look, direction and walk frame,
+ * shared by every critter that looks the same) and only switches it when the direction or frame changes.
  */
 export class CritterSprite {
-  readonly g: G;
+  readonly g: Baked;
+  /** Texture pixels per art unit: enough for the size it is shown at, with the scene's camera zoom. */
+  private res: number;
   private dir: Dir = 'down';
   private left = false;
   private frame = 0;
@@ -228,7 +234,8 @@ export class CritterSprite {
     /** On-screen width of the 96 box, in world units. */
     public size: number,
   ) {
-    this.g = scene.add.graphics();
+    this.res = resFor((size / BOX) * scene.cameras.main.zoom);
+    this.g = new Baked(scene);
     this.redraw();
     this.place();
   }
@@ -284,13 +291,14 @@ export class CritterSprite {
   }
 
   redraw() {
-    drawCritter(this.g, this.critter, this.scarf, this.dir, this.frame);
+    const { critter: c, scarf, dir, frame } = this;
+    this.g.show(`critter:${c.kind}:${c.body}:${c.belly}:${c.dark}:${c.accent}:${scarf}:${dir}:${frame}`, CRITTER_BOX, this.res, (g) => drawCritter(g, c, scarf, dir, frame));
   }
 
   place() {
     const s = this.size / BOX;
     const flip = this.dir === 'side' && this.left ? -1 : 1;
-    this.g.setScale(s * flip, s);
+    this.g.setArtScale(s * flip, s);
     this.g.setPosition(this.x - FEET.x * s * flip, this.y - FEET.y * s - this.bob);
     this.g.setDepth(this.y);
   }

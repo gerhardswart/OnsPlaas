@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { C, hex } from '../art/palette';
+import { freeze } from '../art/bake';
 import { button, text, u } from '../ui';
 import { itemIcon } from '../art/icons';
 import { CookStep, ItemId, itemName, Recipe, RECIPES } from '../game/items';
@@ -100,6 +101,7 @@ export class KitchenScene extends Phaser.Scene {
     g.lineStyle(u(5), C.cream, 1);
     g.strokeRoundedRect(W * 0.5 - u(60), u(160), u(120), u(80), u(10));
     g.lineBetween(W * 0.5, u(160), W * 0.5, u(240));
+    freeze(g, { x: 0, y: 0, w: W, h: H });
 
     this.art = this.add.graphics().setDepth(5);
     this.status = text(this, W / 2, u(96), '', 20, hex(C.cream), 700).setDepth(30);
