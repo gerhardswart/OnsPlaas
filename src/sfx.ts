@@ -74,12 +74,37 @@ function puff(freq: number, dur: number, vol: number) {
   src.stop(t + dur + 0.02);
 }
 
-// ---------- Music for Die Bos ----------
+// ---------- Music: the farm and Die Bos ----------
 
 /** Notes of a calm minor pentatonic scale (A minor), from low to high. */
 const SCALE = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25];
 
-type Tune = 'woods' | 'boss';
+type Tune = 'farm' | 'woods' | 'boss';
+
+/** A sunny major pentatonic scale (C major) for the farm. */
+const FARM_SCALE = [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99];
+/** The farm's bass walks round C, F, G, C, one chord a bar. */
+const FARM_BASS = [130.81, 174.61, 196, 130.81];
+
+/** One beat of the farm tune: a bouncy bass with a soft off-beat, a cheerful melody, and birds. */
+function farmBeat() {
+  const bar = beat % 16;
+  const root = FARM_BASS[Math.floor(bar / 4)];
+  if (bar % 4 === 0) tone(root, 0.5, 'sine', 0.04);
+  else if (bar % 2 === 0) tone(root * 1.5, 0.18, 'sine', 0.02);
+  if (bar % 2 === 1) tone(root * 2, 0.08, 'triangle', 0.012);
+  if (Math.random() < 0.65) {
+    note = Math.max(0, Math.min(FARM_SCALE.length - 1, note + [-2, -1, 1, 1, 2, 0][Math.floor(Math.random() * 6)]));
+    tone(FARM_SCALE[note], 0.32, 'triangle', 0.03);
+  }
+  if (bar === 15) tone(FARM_SCALE[4], 0.5, 'triangle', 0.025, 0.1);
+  if (Math.random() < 0.06) {
+    const hi = 2400 + Math.random() * 800;
+    tone(hi, 0.06, 'sine', 0.016, 0, hi * 1.3);
+    tone(hi * 1.15, 0.06, 'sine', 0.014, 0.09, hi * 1.45);
+  }
+  beat++;
+}
 let tune: Tune | null = null;
 let beatTimer: ReturnType<typeof setInterval> | undefined;
 let beat = 0;
@@ -88,6 +113,7 @@ let note = 4;
 /** One beat of music: a wandering melody over a slow bass; faster and bolder while Christoffel is awake. */
 function playBeat() {
   if (!tune || !ctx || !settings.sound || document.hidden) return;
+  if (tune === 'farm') return farmBeat();
   const boss = tune === 'boss';
   const bar = beat % 8;
   // Bass: a soft low note every few beats (a steady pulse for the boss)
@@ -120,7 +146,7 @@ export const music = {
     tune = t;
     clearInterval(beatTimer);
     beat = 0;
-    beatTimer = setInterval(playBeat, t === 'boss' ? 300 : 560);
+    beatTimer = setInterval(playBeat, t === 'boss' ? 300 : t === 'farm' ? 420 : 560);
   },
   stop() {
     tune = null;
@@ -160,5 +186,7 @@ export const sfx = {
   roar: () => { tone(110, 0.9, 'sawtooth', 0.04, 0, 55); tone(82, 1.1, 'triangle', 0.05, 0.1, 50); puff(200, 0.8, 0.06); },
   /** The woods are clear: a happy little tune. */
   cleared: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.07, i * 0.13)),
+  /** A sheep says hello. */
+  baa: () => { tone(330, 0.35, 'sawtooth', 0.02, 0, 300); tone(336, 0.35, 'triangle', 0.025, 0, 290); },
   cluck: () => { tone(760, 0.05, 'square', 0.03); tone(640, 0.06, 'square', 0.03, 0.07); },
 };
