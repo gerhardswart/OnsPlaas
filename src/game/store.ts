@@ -34,6 +34,7 @@ import { Remote, FeedItem, Member, Me } from '../net/remote';
 export type ActResult = { ok: boolean; msg: string; kind?: 'plant' | 'water' | 'harvest' | 'info' | 'empty' };
 
 type Op = (s: FarmState, now: number) => unknown;
+export type Tool = 'seeds' | 'can' | 'scythe' | null;
 
 class Store extends Phaser.Events.EventEmitter {
   s: FarmState;
@@ -331,12 +332,40 @@ class Store extends Phaser.Events.EventEmitter {
   refillWater(): ActResult {
     const was = this.s.water;
     this.s.water = WATER_MAX;
+    this.tool = 'can';
     this.changed();
     return { ok: true, kind: 'water', msg: was >= WATER_MAX ? 'The can is already full' : 'Watering can filled' };
   }
 
+  /**
+   * The one thing this player holds: the seed bag plants and the can waters as they
+   * walk over the field. null means empty hands.
+   */
+  tool: Tool = null;
+
+  setTool(t: Tool) {
+    if (this.tool === t) return;
+    this.tool = t;
+    this.changed();
+  }
+
+  /**
+   * Called when the farmer steps onto a field tile: plant with the seed bag on empty
+   * soil, or water a thirsty crop with the can. Returns null when there is nothing to do.
+   */
+  walkOver(x: number, y: number): ActResult | null {
+    const p = this.plot(x, y);
+    if (!p) return null;
+    growAll(this.s, this.now());
+    if (this.tool === 'seeds' && !p.crop) return this.usePlot(x, y);
+    if (this.tool === 'can' && p.crop && p.stage < 2 && p.wateredAt == null) return this.usePlot(x, y);
+    if (this.tool === 'scythe' && p.crop && p.stage === 2) return this.usePlot(x, y);
+    return null;
+  }
+
   setSeed(seed: CropKind) {
     this.s.seed = seed;
+    this.tool = 'seeds';
     this.changed();
   }
 

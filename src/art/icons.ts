@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { C } from './palette';
 import { drawCrop } from './world';
 import { TILE } from '../config';
-import { ItemId } from '../game/items';
+import { ItemId, CropKind } from '../game/items';
 
 type G = Phaser.GameObjects.Graphics;
 
@@ -154,6 +154,50 @@ export function drawCan(g: G, cx: number, cy: number, size: number) {
   g.fillRect(X(12), Y(22), 20 * s, 4 * s);
   g.fillStyle(0x4f7fa6, 1);
   g.fillCircle(X(45), Y(14), 3.5 * s);
+}
+
+/** A small burlap seed bag with the chosen crop on its label, centred at (cx, cy). */
+export function drawSeedBag(g: G, cx: number, cy: number, size: number, crop: CropKind) {
+  const s = size / 48;
+  g.fillStyle(0xb08a5a, 1);
+  g.fillRoundedRect(cx - 15 * s, cy - 10 * s, 30 * s, 28 * s, 8 * s);
+  g.fillStyle(0x9a7548, 1);
+  g.fillTriangle(cx - 12 * s, cy - 10 * s, cx + 12 * s, cy - 10 * s, cx, cy - 2 * s);
+  g.fillStyle(0xc9a26e, 1);
+  g.fillEllipse(cx, cy - 14 * s, 22 * s, 9 * s);
+  g.fillStyle(C.roof, 1);
+  g.fillRect(cx - 9 * s, cy - 12 * s, 18 * s, 3 * s);
+  g.fillStyle(C.cream, 1);
+  g.fillCircle(cx, cy + 5 * s, 9 * s);
+  const col: Record<CropKind, number> = { carrot: C.carrot, wheat: C.wheat, berry: C.berry, pumpkin: C.pumpkin };
+  g.fillStyle(col[crop], 1);
+  g.fillCircle(cx, cy + 5 * s, 5.5 * s);
+  g.fillStyle(C.leaf, 1);
+  g.fillCircle(cx + 3 * s, cy, 2.5 * s);
+}
+
+/** A small scythe for harvesting, centred at (cx, cy). */
+export function drawScythe(g: G, cx: number, cy: number, size: number) {
+  const s = size / 48;
+  const X = (v: number) => cx + (v - 24) * s;
+  const Y = (v: number) => cy + (v - 24) * s;
+  // Curved blade
+  g.fillStyle(0xaab4bc, 1);
+  g.beginPath();
+  g.moveTo(X(30), Y(8));
+  g.lineTo(X(6), Y(12));
+  g.lineTo(X(4), Y(18));
+  g.lineTo(X(14), Y(14));
+  g.lineTo(X(31), Y(13));
+  g.closePath();
+  g.fillPath();
+  g.fillStyle(0xe4eaee, 1);
+  g.fillTriangle(X(28), Y(9), X(8), Y(12.5), X(10), Y(14));
+  // Handle with a grip
+  g.lineStyle(4 * s, C.trunk, 1);
+  g.lineBetween(X(30), Y(8), X(38), Y(44));
+  g.lineStyle(3 * s, C.wood, 1);
+  g.lineBetween(X(34), Y(26), X(41), Y(24));
 }
 
 /** Wooden crate for the storehouse button. */
