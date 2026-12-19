@@ -9,6 +9,7 @@ import { WoodsMonsters, Mob } from './woodsMonsters';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { itemName, ItemId } from '../game/items';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
+import { WATER_MAX } from '../game/state';
 import { buildWoods, WOODS_PROPS, WOODS_AREAS } from '../world/woods';
 import { loadLook } from '../save';
 import { store, ActResult, EMOTES, EMOTE_MS, mapOf } from '../game/store';
@@ -1103,6 +1104,18 @@ export class FarmScene extends Phaser.Scene {
   }
   private lastWalkMsg = -99999;
 
+  /** Walking close to the well fills the watering can, no tap needed. */
+  private refillNearWell() {
+    if (!this.onFarm || store.s.water >= WATER_MAX) return;
+    const well = this.props.find((p) => p.kind === 'well');
+    if (!well) return;
+    const cx = (well.x + well.w / 2) * T;
+    const cy = (well.y + well.h / 2) * T;
+    if (Math.hypot(this.player.x - cx, this.player.y - cy) > T * 1.6) return;
+    const r = store.refillWater(false);
+    this.feedback(r, (well.x + 0.5) * T, well.y * T, sfx.refill);
+  }
+
   private usePlot(tx: number, ty: number) {
     const r = store.usePlot(tx, ty);
     const x = (tx + 0.5) * T;
@@ -1339,6 +1352,7 @@ export class FarmScene extends Phaser.Scene {
     this.drawStick();
     this.myBubble?.setPosition(this.player.x, this.player.y - T * 1.25).setDepth(10001 + this.player.y);
     this.walkOverField();
+    this.refillNearWell();
     if (this.mobs) {
       this.mobs.update(dt, this.player, this.fainted || this.clearing || this.switching);
       this.heal(dt);

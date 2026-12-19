@@ -303,7 +303,7 @@ export class UIScene extends Phaser.Scene {
           return;
         }
         store.setTool('can');
-        this.say(s.water > 0 ? 'Holding the can: walk over thirsty crops to water them' : 'The can is empty: tap the well to fill it');
+        this.say(s.water > 0 ? 'Holding the can: walk over thirsty crops to water them' : 'The can is empty: walk to the well to fill it');
       });
       c.add(canHit);
 
@@ -872,7 +872,7 @@ function hintFor(s: FarmState) {
     return store.tool === 'scythe' ? 'Walk over the sparkling crops to harvest them' : 'Crops are ripe: hold the scythe and walk over them';
   if (s.wishes.some((w) => canFill(s, w))) return 'A wish is ready: tap Wishes to give it';
   const thirsty = plots.some((p) => p.crop && p.stage < 2 && p.wateredAt == null);
-  if (thirsty && s.water === 0) return 'Your can is empty: tap the well to fill it';
+  if (thirsty && s.water === 0) return 'Your can is empty: walk to the well to fill it';
   if (thirsty && store.tool !== 'can') return 'Crops need water: tap the watering can';
   if (thirsty) return 'Walk over the crops with a drop to water them';
   if (plots.some((p) => !p.crop) && plots.filter((p) => p.crop).length < 6)
