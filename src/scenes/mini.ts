@@ -173,7 +173,13 @@ export class Together {
     if (!ok) {
       this.active = false;
       this.clear();
-      this.say(store.live ? 'The family is already playing another game together' : 'Could not start a game together right now');
+      this.say(
+        store.live
+          ? 'The family is already playing another game together'
+          : store.liveDenied
+            ? 'Games together are not switched on yet. Publish the new database rules in Firebase (see docs/firebase-setup.md).'
+            : 'Could not start a game together right now',
+      );
       this.h.onGone?.();
       return;
     }
@@ -201,7 +207,7 @@ export class Together {
     const t = text(sc, sc.scale.width / 2, sc.scale.height - u(50), msg, 16, hex(C.cream), 700).setDepth(60);
     t.setStroke(hex(0x3a2a1a), u(5));
     t.setWordWrapWidth(sc.scale.width - u(30), true);
-    sc.tweens.add({ targets: t, alpha: 0, delay: 2200, duration: 500, onComplete: () => t.destroy() });
+    sc.tweens.add({ targets: t, alpha: 0, delay: msg.length > 60 ? 6000 : 2200, duration: 500, onComplete: () => t.destroy() });
   }
 
   private clear() {

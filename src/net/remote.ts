@@ -37,6 +37,8 @@ export interface Member {
   lastSeen: number;
   /** Where they stand on the farm, in tiles, while they are on it. */
   pos?: { x: number; y: number; t?: string } | null;
+  /** The last emoji this farmer showed, and when (server time). */
+  emote?: { e: string; at: number } | null;
 }
 
 export interface Me {
@@ -138,6 +140,12 @@ export class Remote {
     const r = this.path(`members/${this.uid}`);
     void update(r, { ...this.me, online: true, lastSeen: serverTimestamp() });
     void onDisconnect(r).update({ online: false, lastSeen: serverTimestamp(), pos: null });
+  }
+
+  /** Show an emoji above this player's farmer, for everyone on the farm. */
+  setEmote(e: string, at: number) {
+    if (!this.me || !this.connected) return;
+    void set(this.path(`members/${this.uid}/emote`), { e, at }).catch(() => {});
   }
 
   /** Share where this player stands on the farm (in tiles), or null when they leave the farm. */
