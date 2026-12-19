@@ -395,6 +395,24 @@ export function drawProp(g: G, p: Prop, repaired = false) {
       g.fillTriangle(T * 0.38, T * 0.66, T * 0.5, T * 0.34, T * 0.62, T * 0.66);
       break;
     }
+    case 'dummy': {
+      // A straw practice dummy on a post, with a painted target on its belly
+      g.fillStyle(C.trunk, 1);
+      g.fillRect(T * 0.46, T * 0.3, 5, T * 0.68);
+      g.fillRect(T * 0.14, T * 0.36, T * 0.72, 4);
+      g.fillStyle(C.straw, 1);
+      g.fillEllipse(T / 2, T * 0.55, T * 0.42, T * 0.42);
+      g.fillCircle(T / 2, T * 0.14, T * 0.15);
+      g.fillStyle(C.strawLine, 1);
+      g.fillRect(T * 0.32, T * 0.48, T * 0.36, 2);
+      g.fillStyle(C.roof, 1);
+      g.fillCircle(T / 2, T * 0.58, T * 0.11);
+      g.fillStyle(C.cream, 1);
+      g.fillCircle(T / 2, T * 0.58, T * 0.06);
+      g.fillStyle(C.roof, 1);
+      g.fillCircle(T / 2, T * 0.58, T * 0.025);
+      break;
+    }
     case 'stump': {
       g.fillStyle(C.trunk, 1);
       g.fillRoundedRect(T * 0.2, T * 0.4, T * 0.6, T * 0.5, 6);

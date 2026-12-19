@@ -3,7 +3,8 @@ import { TILE, WALK_SPEED, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawGround, drawWoodsGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
-import { drawDrop, drawCan, drawSeedBag, drawScythe } from '../art/icons';
+import { drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
+import { WEAPONS, WeaponKind, isWeapon, ARROW_SPEED } from '../game/weapons';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
 import { buildWoods, WOODS_PROPS, WOODS_AREAS } from '../world/woods';
 import { loadLook } from '../save';
@@ -27,6 +28,17 @@ interface Other {
   /** The emoji bubble above their head, and the time of the emoji it shows. */
   bubble: Phaser.GameObjects.Container | null;
   emoteAt: number;
+  /** Their latest attack, as shared ("s12:24.5:14.4"), so each one plays once. */
+  atk: string;
+}
+
+/** Something a farmer can hit in the woods. For now only the practice dummy. */
+interface Target {
+  /** Its middle, in world units. */
+  x: number;
+  y: number;
+  g: Phaser.GameObjects.Graphics;
+  homeX: number;
 }
 
 const T = TILE;
@@ -105,6 +117,9 @@ export class FarmScene extends Phaser.Scene {
   private switching = false;
   /** "In Die Bos: Mia" beside the way out, so you know who is on the other map. */
   private awayTag!: Phaser.GameObjects.Text;
+  /** Things to hit in the woods, and the time until this farmer's next attack. */
+  private targets: Target[] = [];
+  private atkCd = 0;
 
   constructor() {
     super('Farm');
@@ -130,6 +145,8 @@ export class FarmScene extends Phaser.Scene {
     this.target = null;
     this.job = null;
     this.walkKey = '';
+    this.targets = [];
+    this.atkCd = 0;
 
     const ground = this.add.graphics().setDepth(-10);
     if (this.onFarm) drawGround(ground, this.ground);
@@ -178,6 +195,7 @@ export class FarmScene extends Phaser.Scene {
     for (const p of this.props) {
       const g = this.add.graphics().setPosition(p.x * T, p.y * T).setDepth((p.y + p.h) * T - 2);
       drawProp(g, p, p.kind === 'greenhouse' && this.open.greenhouse);
+      if (p.kind === 'dummy') this.targets.push({ x: (p.x + 0.5) * T, y: (p.y + 0.5) * T, g, homeX: g.x });
       const name = p.kind === 'greenhouse' && this.open.greenhouse ? 'Greenhouse' : p.label;
       this.label(name, (p.x + p.w / 2) * T, (p.y + p.h) * T + 10);
     }
@@ -357,13 +375,16 @@ export class FarmScene extends Phaser.Scene {
         const sprite = new CritterSprite(this, tx, ty, crit, scarf, T * 1.15);
         const tag = this.makeTag(m);
         // An emoji from before they came into view is old news
-        this.others.set(m.uid, { sprite, tag, tx, ty, look, held: this.add.graphics(), heldCode: m.pos!.t ?? '', heldSig: '', bubble: null, emoteAt: m.emote?.at ?? 0 });
+        this.others.set(m.uid, { sprite, tag, tx, ty, look, held: this.add.graphics(), heldCode: m.pos!.t ?? '', heldSig: '', bubble: null, emoteAt: m.emote?.at ?? 0, atk: m.pos!.a ?? '' });
         sprite.g.setAlpha(0);
         this.tweens.add({ targets: [sprite.g, tag], alpha: 1, duration: 400 });
       } else {
         o.tx = tx;
         o.ty = ty;
         o.heldCode = m.pos!.t ?? '';
+        const a = m.pos!.a ?? '';
+        if (a && a !== o.atk) this.playOtherAttack(o, a);
+        o.atk = a;
         const em = m.emote;
         if (em && em.at !== o.emoteAt) {
           o.emoteAt = em.at;
@@ -565,6 +586,8 @@ export class FarmScene extends Phaser.Scene {
       if (tool === 'can') drawCan(g, 0, 0, 30);
       else if (tool === 'seeds') drawSeedBag(g, 0, 0, 30, store.s.seed);
       else if (tool === 'scythe') drawScythe(g, 0, -4, 36);
+      else if (tool === 'sword') drawSword(g, 0, -6, 34);
+      else if (tool === 'bow') drawBow(g, 0, -2, 34);
       if (tool === 'can' && store.s.water === 0) g.setAlpha(0.6);
       else g.setAlpha(1);
     }
@@ -618,6 +641,8 @@ export class FarmScene extends Phaser.Scene {
       if (tool === 'can') drawCan(g, 0, 0, 30);
       else if (tool === 'seeds') drawSeedBag(g, 0, 0, 30, seed in CROP_DEFS ? (seed as CropKind) : 'carrot');
       else if (tool === 'scythe') drawScythe(g, 0, -4, 36);
+      else if (tool === 'sword') drawSword(g, 0, -6, 34);
+      else if (tool === 'bow') drawBow(g, 0, -2, 34);
     }
     if (!tool) return;
     const sp = o.sprite;
@@ -628,6 +653,109 @@ export class FarmScene extends Phaser.Scene {
       .setScale((side < 0 ? -1 : 1) * (tool === 'scythe' ? -1 : 1), 1)
       .setDepth(f.y < 0 ? sp.y - 1 : sp.y + 1)
       .setAlpha(sp.g.alpha);
+  }
+
+  // ---------- Fighting in the woods ----------
+
+  /** Where a farmer's weapon swings from: their middle, a little above the feet. */
+  private chest(sp: { x: number; y: number }) {
+    return { x: sp.x, y: sp.y - T * 0.4 };
+  }
+
+  /**
+   * Auto attack: while holding a weapon, swing (or shoot) at the nearest thing in reach,
+   * as often as the weapon allows. The farmer only has to walk close enough.
+   */
+  private autoAttack(dt: number) {
+    this.atkCd = Math.max(0, this.atkCd - dt);
+    const tool = store.tool;
+    if (this.onFarm || !isWeapon(tool) || this.atkCd > 0 || this.switching) return;
+    const w = WEAPONS[tool];
+    const c = this.chest(this.player);
+    let best: Target | null = null;
+    let bestD = w.range * T;
+    for (const t of this.targets) {
+      const d = Math.hypot(t.x - c.x, t.y - c.y);
+      if (d <= bestD) {
+        best = t;
+        bestD = d;
+      }
+    }
+    if (!best) return;
+    this.atkCd = w.every;
+    this.player.lookAt(best.x, best.y);
+    this.playAttack(this.player, tool, best.x, best.y);
+    store.attack(tool, best.x / T, best.y / T);
+  }
+
+  /** Show a swing or an arrow from a farmer towards a spot, then the hit when it lands. */
+  private playAttack(sp: { x: number; y: number }, kind: WeaponKind, tx: number, ty: number, mine = true) {
+    const c = this.chest(sp);
+    const ang = Math.atan2(ty - c.y, tx - c.x);
+    const dmg = WEAPONS[kind].damage;
+    if (kind === 'sword') {
+      const g = this.add.graphics().setDepth(sp.y + 2).setPosition(c.x, c.y);
+      g.lineStyle(6, C.white, 0.85);
+      g.beginPath();
+      g.arc(0, 0, T * 0.7, ang - 1, ang + 1, false);
+      g.strokePath();
+      g.lineStyle(2.5, C.gold, 0.9);
+      g.beginPath();
+      g.arc(0, 0, T * 0.82, ang - 0.8, ang + 0.8, false);
+      g.strokePath();
+      this.tweens.add({ targets: g, alpha: 0, scale: 1.15, duration: 220, onComplete: () => g.destroy() });
+      if (mine) sfx.swish();
+      this.time.delayedCall(90, () => this.hitAt(tx, ty, dmg, mine));
+      return;
+    }
+    const g = this.add.graphics().setDepth(20000).setPosition(c.x, c.y).setRotation(ang);
+    drawArrow(g, T * 0.6);
+    const d = Math.hypot(tx - c.x, ty - c.y);
+    if (mine) sfx.twang();
+    this.tweens.add({
+      targets: g,
+      x: tx,
+      y: ty,
+      duration: Math.max(60, (d / (ARROW_SPEED * T)) * 1000),
+      onComplete: () => {
+        g.destroy();
+        this.hitAt(tx, ty, dmg, mine);
+      },
+    });
+  }
+
+  /** Another farmer attacked: play their swing or arrow from where they stand. */
+  private playOtherAttack(o: Other, code: string) {
+    const [head, xs, ys] = code.split(':');
+    const kind: WeaponKind | null = head[0] === 's' ? 'sword' : head[0] === 'b' ? 'bow' : null;
+    const tx = Number(xs) * T;
+    const ty = Number(ys) * T;
+    if (!kind || !Number.isFinite(tx) || !Number.isFinite(ty)) return;
+    o.sprite.lookAt(tx, ty);
+    this.playAttack(o.sprite, kind, tx, ty, false);
+  }
+
+  /** A hit lands: the target wobbles and shows how much damage it took. */
+  private hitAt(x: number, y: number, dmg: number, mine: boolean) {
+    const t = this.targets.find((q) => Math.hypot(q.x - x, q.y - y) < T * 0.6);
+    if (!t) return;
+    if (mine) sfx.thud();
+    this.tweens.killTweensOf(t.g);
+    t.g.x = t.homeX;
+    this.tweens.add({ targets: t.g, x: t.homeX + 4, duration: 50, yoyo: true, repeat: 2, onComplete: () => (t.g.x = t.homeX) });
+    const n = this.add
+      .text(x + (Math.random() - 0.5) * 14, y - T * 0.4, `-${dmg}`, {
+        fontFamily: FONT,
+        fontSize: mine ? '16px' : '13px',
+        fontStyle: '700',
+        color: mine ? '#ffe066' : '#fff8ea',
+        stroke: hex(0x3a2a1a),
+        strokeThickness: 4,
+        resolution: DPR * 2.5,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(30000);
+    this.tweens.add({ targets: n, y: n.y - 22, alpha: { from: 1, to: 0 }, delay: 250, duration: 600, onComplete: () => n.destroy() });
   }
 
   /** Plant or water the field tile under the farmer's feet, depending on the tool in hand. */
@@ -887,6 +1015,7 @@ export class FarmScene extends Phaser.Scene {
     this.drawHeld(time);
     this.myBubble?.setPosition(this.player.x, this.player.y - T * 1.25).setDepth(10001 + this.player.y);
     this.walkOverField();
+    this.autoAttack(dt);
     this.checkExit();
     store.sendPos({ x: this.player.x / T, y: this.player.y / T });
     this.updateOthers(dt);

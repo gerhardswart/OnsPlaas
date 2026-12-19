@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { MapId } from '../world/map';
+import { WeaponKind, isWeapon, maxHearts } from './weapons';
 import { CROP_DEFS, CropKind, ItemId, itemName, SEED_ORDER, ITEM_NAMES } from './items';
 import {
   addItemOn,
@@ -41,7 +42,7 @@ type Op = (s: FarmState, now: number) => unknown;
 /** Which map a family member is on (older copies of the game leave it out: the farm). */
 export const mapOf = (m: Member): MapId => (m.pos?.m === 'woods' ? 'woods' : 'farm');
 
-export type Tool = 'seeds' | 'can' | 'scythe' | null;
+export type Tool = 'seeds' | 'can' | 'scythe' | WeaponKind | null;
 
 /** The emojis a farmer can show: friendly, and short enough for a bubble. */
 export const EMOTES = ['👋', '😀', '😂', '❤️', '👍', '😮', '🎉', '😴'];
@@ -178,8 +179,8 @@ class Store extends Phaser.Events.EventEmitter {
     this.remote?.setMe(me);
   }
 
-  private lastPos: { x: number; y: number; t?: string; m?: MapId } | null = null;
-  private wantPos: { x: number; y: number; t?: string; m?: MapId } | null = null;
+  private lastPos: { x: number; y: number; t?: string; m?: MapId; a?: string } | null = null;
+  private wantPos: { x: number; y: number; t?: string; m?: MapId; a?: string } | null = null;
   private posTimer: ReturnType<typeof setTimeout> | undefined;
   private lastPosAt = 0;
 
@@ -192,11 +193,13 @@ class Store extends Phaser.Events.EventEmitter {
     const t = Date.now();
     // What the farmer holds goes along, so the family sees it in their hand too
     const held = this.tool === 'seeds' ? `seeds:${this.s.seed}` : this.tool ?? undefined;
-    const r: { x: number; y: number; t?: string; m?: MapId } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
+    const r: { x: number; y: number; t?: string; m?: MapId; a?: string } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
     if (r && held) r.t = held;
+    // The latest attack goes along too, so the family sees the swing or the arrow
+    if (r && this.atk && this.map !== 'farm') r.a = this.atk;
     // Which map they are on; left out on the farm, so older copies of the game still understand it
     if (r && this.map !== 'farm') r.m = this.map;
-    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y && r.t === this.lastPos.t && r.m === this.lastPos.m : r === this.lastPos;
+    const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y && r.t === this.lastPos.t && r.m === this.lastPos.m && r.a === this.lastPos.a : r === this.lastPos;
     this.wantPos = r;
     if (same) return;
     if (!force && r && t - this.lastPosAt < 330) {
@@ -242,17 +245,37 @@ class Store extends Phaser.Events.EventEmitter {
    */
   map: MapId = 'farm';
   private farmTool: Tool = null;
+  /** The weapon held last time in the woods: picked up again on the way back in. */
+  private weapon: WeaponKind = 'sword';
 
   setMap(map: MapId) {
     if (this.map === map) return;
     if (map !== 'farm') {
       this.farmTool = this.tool;
-      this.tool = null;
+      this.tool = this.weapon;
+      this.health = this.maxHealth;
     } else {
+      if (isWeapon(this.tool)) this.weapon = this.tool;
       this.tool = this.farmTool;
     }
     this.map = map;
     this.changed();
+  }
+
+  /** This farmer's health in the woods (not saved: you always walk in with full hearts). */
+  health = maxHearts(settings.difficulty);
+  get maxHealth() {
+    return maxHearts(settings.difficulty);
+  }
+
+  /** "s12:24.5:14.4": the 12th attack, a sword swing at that spot (in tiles). */
+  private atk = '';
+  private atkSeq = 0;
+
+  /** Share an attack with the family: they see the swing or the arrow fly. */
+  attack(kind: WeaponKind, tx: number, ty: number) {
+    this.atk = `${kind === 'sword' ? 's' : 'b'}${++this.atkSeq}:${Math.round(tx * 100) / 100}:${Math.round(ty * 100) / 100}`;
+    if (this.wantPos) this.sendPos({ x: this.wantPos.x, y: this.wantPos.y });
   }
 
   /** The farm to upload when someone starts a new family farm: this device's progress. */

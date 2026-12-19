@@ -20,6 +20,7 @@ export const WOODS_PROPS: Prop[] = [
   { kind: 'cave', x: 2, y: 1, w: 4, h: 3, label: 'Die Grot', note: 'Something big is snoring in there…' },
   { kind: 'campfire', x: 25, y: 10, w: 1, h: 1, label: 'Campfire', note: 'A cosy fire. You are safe in the camp.' },
   { kind: 'stump', x: 23, y: 14, w: 1, h: 1, label: 'Old stump', note: 'A good spot to rest.' },
+  { kind: 'dummy', x: 26, y: 14, w: 1, h: 1, label: 'Practice dummy', note: 'Walk close with the sword or bow: you attack by yourself.' },
   { kind: 'post', x: 27, y: 11, w: 1, h: 1, label: 'Ons Plaas', note: 'Follow the path right to go home to the farm.' },
 ];
 
