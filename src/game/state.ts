@@ -110,14 +110,72 @@ export function normalise(raw: unknown): FarmState | null {
     v: 1,
     plots: { ...base.plots },
     store: { ...base.store, ...(r.store ?? {}) },
-    wishes: Array.isArray(r.wishes) && r.wishes.length ? r.wishes.slice(0, 3) : base.wishes,
+    wishes: Array.isArray(r.wishes) && r.wishes.length ? r.wishes.filter((w) => w && w.need).slice(0, 3) : base.wishes,
   };
   // Only keep plots that still exist on the map
   for (const k of Object.keys(s.plots)) {
     const p = r.plots?.[k];
-    if (p && (p.crop === null || p.crop in CROP_DEFS)) s.plots[k] = { crop: p.crop, stage: p.stage ?? 0, wateredAt: p.wateredAt ?? null };
+    const crop = p?.crop ?? null;
+    if (p && (crop === null || crop in CROP_DEFS)) s.plots[k] = { crop, stage: crop ? (p.stage ?? 0) : 0, wateredAt: p.wateredAt ?? null };
     else if (r.plots) s.plots[k] = { crop: null, stage: 0, wateredAt: null };
   }
   if (!(s.seed in CROP_DEFS)) s.seed = 'carrot';
   return s;
+}
+
+// ---------- Farm actions ----------
+// Small, pure changes to a farm. The store runs each one on this device straight
+// away and, on a family farm, again inside a Firebase transaction on the shared copy.
+
+export function plantOn(s: FarmState, x: number, y: number, crop: CropKind) {
+  const p = s.plots[plotKey(x, y)];
+  if (!p || p.crop) return false;
+  p.crop = crop;
+  p.stage = 0;
+  p.wateredAt = null;
+  return true;
+}
+
+export function waterOn(s: FarmState, x: number, y: number, now: number) {
+  const p = s.plots[plotKey(x, y)];
+  if (!p || !p.crop || p.stage >= 2 || p.wateredAt != null) return false;
+  p.wateredAt = now;
+  return true;
+}
+
+/** Returns how many items were harvested (0 if nothing was ripe). */
+export function harvestOn(s: FarmState, x: number, y: number) {
+  const p = s.plots[plotKey(x, y)];
+  if (!p || !p.crop || p.stage !== 2) return 0;
+  const n = CROP_DEFS[p.crop].yield;
+  s.store[p.crop] += n;
+  p.crop = null;
+  p.stage = 0;
+  p.wateredAt = null;
+  return n;
+}
+
+export function fillWishOn(s: FarmState, id: string, now: number): Wish | null {
+  const i = s.wishes.findIndex((w) => w.id === id);
+  const w = s.wishes[i];
+  if (!w || !canFill(s, w)) return null;
+  for (const [item, n] of Object.entries(w.need)) s.store[item as ItemId] -= n ?? 0;
+  s.hearts += w.hearts;
+  s.wishesDone += 1;
+  s.wishes.splice(i, 1);
+  s.wishes.splice(i, 0, newWish(s, now));
+  return w;
+}
+
+export function addItemOn(s: FarmState, id: ItemId, n: number) {
+  s.store[id] += n;
+  if (id === 'fish' || id === 'goldfish') s.fishCaught += n;
+}
+
+/** The part of the farm the whole family shares (seed choice and the watering can stay with each player). */
+export function sharedOf(s: FarmState) {
+  const { seed: _seed, water: _water, ...shared } = s;
+  void _seed;
+  void _water;
+  return JSON.parse(JSON.stringify(shared)) as Omit<FarmState, 'seed' | 'water'>;
 }

@@ -1,0 +1,25 @@
+{
+  "rules": {
+    "farms": {
+      "$code": {
+        ".read": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/)",
+        "farm": {
+          ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/)",
+          ".validate": "newData.hasChildren(['v'])"
+        },
+        "feed": {
+          "$id": {
+            ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/) && !data.exists()",
+            ".validate": "newData.child('text').isString() && newData.child('text').val().length <= 200"
+          }
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/)",
+            ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 24"
+          }
+        }
+      }
+    }
+  }
+}

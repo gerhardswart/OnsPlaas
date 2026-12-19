@@ -14,4 +14,6 @@ export const STORAGE = {
   player: 'onsplaas.player.v1',
   farm: 'onsplaas.farm.v1',
   settings: 'onsplaas.settings.v1',
+  family: 'onsplaas.family.v1',
+  feedSeen: 'onsplaas.feedseen.v1',
 };
