@@ -323,36 +323,39 @@ export class UIScene extends Phaser.Scene {
       c.add(scHit);
     }
 
-    // Bottom right: wishes and storehouse
+    // Bottom right: wishes and storehouse (only on the farm: the woods keep the screen clear for fighting)
     const storeX = W - m - r - u(4);
-    const total = ITEM_IDS.reduce((t, id) => t + s.store[id], 0);
-    c.add(this.roundButton(storeX, by, r, 'Storehouse', (g) => {
-      drawCrate(g, storeX, by + u(2), r * 1.3);
-      return [];
-    }, () => this.open('store'), total ? String(total) : undefined));
+    const farm = store.map === 'farm';
+    if (farm) {
+      const total = ITEM_IDS.reduce((t, id) => t + s.store[id], 0);
+      c.add(this.roundButton(storeX, by, r, 'Storehouse', (g) => {
+        drawCrate(g, storeX, by + u(2), r * 1.3);
+        return [];
+      }, () => this.open('store'), total ? String(total) : undefined));
 
-    const wishX = storeX - r * 2 - u(16);
-    const board = PROPS.find((p) => p.kind === 'board')!;
-    c.add(this.roundButton(wishX, by, r, 'Wishes', () => {
-      const g = this.add.graphics();
-      drawProp(g, board);
-      const sc = (r * 1.25) / 48;
-      g.setScale(sc).setPosition(wishX - 24 * sc, by - 26 * sc);
-      return [g];
-    }, () => this.open('wishes'), store.anyWishReady() ? '!' : undefined));
+      const wishX = storeX - r * 2 - u(16);
+      const board = PROPS.find((p) => p.kind === 'board')!;
+      c.add(this.roundButton(wishX, by, r, 'Wishes', () => {
+        const g = this.add.graphics();
+        drawProp(g, board);
+        const sc = (r * 1.25) / 48;
+        g.setScale(sc).setPosition(wishX - 24 * sc, by - 26 * sc);
+        return [g];
+      }, () => this.open('wishes'), store.anyWishReady() ? '!' : undefined));
 
-    // Emoji button above the storehouse: show a feeling over your farmer's head
-    const emoY = by - r * 2 - u(30);
+      const projX = wishX - r * 2 - u(16);
+      c.add(this.roundButton(projX, by, r, 'Projects', (g) => {
+        drawProjectIcon(g, projX, by, r);
+        return [];
+      }, () => this.open('projects'), canGiveAny(s) ? '!' : undefined));
+    }
+
+    // Emoji button above the storehouse (in the corner in the woods): show a feeling over your farmer's head
+    const emoY = farm ? by - r * 2 - u(30) : by;
     c.add(this.roundButton(storeX, emoY, r * 0.82, 'Say hi', () => {
       const t = this.add.text(storeX, emoY, '😀', { fontFamily: FONT, fontSize: `${Math.round(r * 0.95)}px`, resolution: 2 }).setOrigin(0.5);
       return [t];
     }, () => this.togglePicker(storeX, emoY - r * 0.82 - u(10)), undefined, !!this.picker));
-
-    const projX = wishX - r * 2 - u(16);
-    c.add(this.roundButton(projX, by, r, 'Projects', (g) => {
-      drawProjectIcon(g, projX, by, r);
-      return [];
-    }, () => this.open('projects'), canGiveAny(s) ? '!' : undefined));
   }
 
   /** A small pop-up of emojis above the emoji button. Tap one to show it to the family. */
