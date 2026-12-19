@@ -8,7 +8,7 @@ import { PROJECTS, ProjectId } from '../game/projects';
 import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER } from '../game/items';
 import { VILLAGERS } from '../game/villagers';
 import { CritterSprite } from '../art/characters';
-import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop } from '../art/icons';
+import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop, drawScythe } from '../art/icons';
 import { drawProp } from '../art/world';
 import { PROPS } from '../world/map';
 import { settings, saveSettings, Difficulty } from '../settings';
@@ -185,7 +185,7 @@ export class UIScene extends Phaser.Scene {
 
     // The can sits beside the seed button, or above it when the screen is narrow
     const canW = u(56) + u(13) * 4;
-    const roomy = seedX + r * 2 + u(18) + canW < W - m - r * 6 - u(40);
+    const roomy = seedX + r * 2 + u(18) + canW + u(80) < W - m - r * 6 - u(40);
     const canX = roomy ? seedX + r * 2 + u(18) : m + u(8);
     const canY = roomy ? by : by - r - u(64);
     const canOn = store.tool === 'can';
@@ -225,6 +225,39 @@ export class UIScene extends Phaser.Scene {
       this.say(s.water > 0 ? 'Holding the can: walk over thirsty crops to water them' : 'The can is empty: tap the well to fill it');
     });
     c.add(canHit);
+
+    // The scythe: beside the can, or above it on a narrow screen
+    const scW = u(64);
+    const scX = roomy ? canX - u(8) + canW + u(12) : m;
+    const scY = roomy ? canY : canY - u(84);
+    const scOn = store.tool === 'scythe';
+    const sc = this.add.graphics();
+    sc.fillStyle(0x000000, 0.18);
+    sc.fillRoundedRect(scX, scY - u(23), scW, u(52), u(16));
+    sc.fillStyle(C.cream, 0.97);
+    sc.fillRoundedRect(scX, scY - u(26), scW, u(52), u(16));
+    if (scOn) {
+      sc.lineStyle(u(4), C.gold, 1);
+      sc.strokeRoundedRect(scX, scY - u(26), scW, u(52), u(16));
+    }
+    drawScythe(sc, scX + scW / 2, scY, u(42));
+    c.add(sc);
+    const scCap = text(this, scX + scW / 2, scY + u(36), scOn ? 'Holding' : 'Scythe', 12, hex(C.cream), 700);
+    scCap.setStroke(hex(0x3a2a1a), u(4));
+    c.add(scCap);
+    const scHit = this.add.zone(scX + scW / 2, scY, scW + u(8), u(60)).setInteractive({ useHandCursor: true });
+    scHit.on('pointerup', () => {
+      unlockAudio();
+      sfx.tap();
+      if (scOn) {
+        store.setTool(null);
+        this.say('Scythe put away');
+        return;
+      }
+      store.setTool('scythe');
+      this.say('Holding the scythe: walk over sparkling crops to harvest them');
+    });
+    c.add(scHit);
 
     // Bottom right: wishes and storehouse
     const storeX = W - m - r - u(4);
@@ -652,7 +685,8 @@ function titleFor(k: PanelKind) {
 /** One friendly line telling the player what they could do next. */
 function hintFor(s: FarmState) {
   const plots = Object.values(s.plots);
-  if (plots.some((p) => p.crop && p.stage === 2)) return 'Tap a sparkling crop to harvest it';
+  if (plots.some((p) => p.crop && p.stage === 2))
+    return store.tool === 'scythe' ? 'Walk over the sparkling crops to harvest them' : 'Crops are ripe: hold the scythe and walk over them';
   if (s.wishes.some((w) => canFill(s, w))) return 'A wish is ready: tap Wishes to give it';
   const thirsty = plots.some((p) => p.crop && p.stage < 2 && p.wateredAt == null);
   if (thirsty && s.water === 0) return 'Your can is empty: tap the well to fill it';

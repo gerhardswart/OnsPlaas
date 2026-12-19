@@ -176,6 +176,30 @@ export function drawSeedBag(g: G, cx: number, cy: number, size: number, crop: Cr
   g.fillCircle(cx + 3 * s, cy, 2.5 * s);
 }
 
+/** A small scythe for harvesting, centred at (cx, cy). */
+export function drawScythe(g: G, cx: number, cy: number, size: number) {
+  const s = size / 48;
+  const X = (v: number) => cx + (v - 24) * s;
+  const Y = (v: number) => cy + (v - 24) * s;
+  // Curved blade
+  g.fillStyle(0xaab4bc, 1);
+  g.beginPath();
+  g.moveTo(X(30), Y(8));
+  g.lineTo(X(6), Y(12));
+  g.lineTo(X(4), Y(18));
+  g.lineTo(X(14), Y(14));
+  g.lineTo(X(31), Y(13));
+  g.closePath();
+  g.fillPath();
+  g.fillStyle(0xe4eaee, 1);
+  g.fillTriangle(X(28), Y(9), X(8), Y(12.5), X(10), Y(14));
+  // Handle with a grip
+  g.lineStyle(4 * s, C.trunk, 1);
+  g.lineBetween(X(30), Y(8), X(38), Y(44));
+  g.lineStyle(3 * s, C.wood, 1);
+  g.lineBetween(X(34), Y(26), X(41), Y(24));
+}
+
 /** Wooden crate for the storehouse button. */
 export function drawCrate(g: G, cx: number, cy: number, size: number) {
   const s = size / 48;

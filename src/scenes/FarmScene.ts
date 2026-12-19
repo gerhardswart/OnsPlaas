@@ -3,7 +3,7 @@ import { TILE, WALK_SPEED, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
-import { drawDrop, drawCan, drawSeedBag } from '../art/icons';
+import { drawDrop, drawCan, drawSeedBag, drawScythe } from '../art/icons';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks } from '../world/map';
 import { loadLook } from '../save';
 import { store, ActResult } from '../game/store';
@@ -445,6 +445,7 @@ export class FarmScene extends Phaser.Scene {
       g.clear();
       if (tool === 'can') drawCan(g, 0, 0, 30);
       else if (tool === 'seeds') drawSeedBag(g, 0, 0, 30, store.s.seed);
+      else if (tool === 'scythe') drawScythe(g, 0, -4, 36);
       if (tool === 'can' && store.s.water === 0) g.setAlpha(0.6);
       else g.setAlpha(1);
     }
@@ -481,6 +482,11 @@ export class FarmScene extends Phaser.Scene {
     if (r.kind === 'water') {
       sfx.water();
       this.burst(x, y + T * 0.5, 0x4aa3d8);
+    } else if (r.kind === 'harvest') {
+      // Harvests do say how much, since that is the reward
+      sfx.harvest();
+      this.burst(x, y + T * 0.5, C.gold);
+      this.toast(r.msg, x, y);
     } else {
       sfx.plant();
       this.burst(x, y + T * 0.5, C.leafLight);

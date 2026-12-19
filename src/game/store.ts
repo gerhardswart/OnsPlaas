@@ -34,7 +34,7 @@ import { Remote, FeedItem, Member, Me } from '../net/remote';
 export type ActResult = { ok: boolean; msg: string; kind?: 'plant' | 'water' | 'harvest' | 'info' | 'empty' };
 
 type Op = (s: FarmState, now: number) => unknown;
-export type Tool = 'seeds' | 'can' | null;
+export type Tool = 'seeds' | 'can' | 'scythe' | null;
 
 class Store extends Phaser.Events.EventEmitter {
   s: FarmState;
@@ -359,6 +359,7 @@ class Store extends Phaser.Events.EventEmitter {
     growAll(this.s, this.now());
     if (this.tool === 'seeds' && !p.crop) return this.usePlot(x, y);
     if (this.tool === 'can' && p.crop && p.stage < 2 && p.wateredAt == null) return this.usePlot(x, y);
+    if (this.tool === 'scythe' && p.crop && p.stage === 2) return this.usePlot(x, y);
     return null;
   }
 
