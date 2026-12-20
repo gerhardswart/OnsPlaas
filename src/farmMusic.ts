@@ -35,7 +35,7 @@ const CH: Record<string, Chord> = {
 };
 
 /** One bar of the tune: notes as "name.eighths", a dash for a rest. Each bar adds up to 8. */
-type Bar = { chord: string; tune: string };
+type Bar = { chord: string; tune: string; mew?: [string, number][] };
 const A: Bar[] = [
   { chord: 'G', tune: 'G4.2 B4.2 D5.3 B4.1' },
   { chord: 'D', tune: 'C5.2 B4.2 A4.4' },
@@ -66,11 +66,26 @@ const B: Bar[] = [
   { chord: 'Cmaj7', tune: 'E5.2 D5.2 C5.2 B4.2' },
   { chord: 'D7', tune: 'A4.4 D5.2 -.2' },
 ];
-/** The whole song: A, A again with a home ending, a gentle middle part, then A again. */
-const SONG: { bar: Bar; part: 'A' | 'A2' | 'B' }[] = [
+/**
+ * The cat tune: a playful, tiptoeing part with short plucked notes, like a cat creeping up on a
+ * butterfly. Now and then a soft "mew" slides down on the flute ([note, eighth it starts on]).
+ */
+const CAT: Bar[] = [
+  { chord: 'G', tune: 'D5.1 -.1 B4.1 -.1 G4.1 -.1 B4.1 D5.1' },
+  { chord: 'C', tune: 'E5.1 -.1 C5.1 -.1 G4.2 -.2', mew: [['G5', 5]] },
+  { chord: 'Am', tune: 'C5.1 -.1 A4.1 -.1 E5.1 -.1 C5.1 A4.1' },
+  { chord: 'D7', tune: 'D5.2 F#5.2 -.4', mew: [['A5', 5]] },
+  { chord: 'G', tune: 'G5.1 -.1 D5.1 -.1 B4.1 -.1 D5.1 G5.1' },
+  { chord: 'Em', tune: 'E5.1 -.1 G5.1 -.1 B4.2 -.2', mew: [['B5', 5]] },
+  { chord: 'C', tune: 'C5.1 E5.1 G5.1 E5.1 D5.1 C5.1 B4.1 A4.1' },
+  { chord: 'D7', tune: 'A4.2 D5.2 -.4', mew: [['A5', 4], ['F#5', 6]] },
+];
+/** The whole song: A, A again with a home ending, a gentle middle part, the cat tune, then A again. */
+const SONG: { bar: Bar; part: 'A' | 'A2' | 'B' | 'CAT' }[] = [
   ...A.map((bar) => ({ bar, part: 'A' as const })),
   ...A2.map((bar) => ({ bar, part: 'A2' as const })),
   ...B.map((bar) => ({ bar, part: 'B' as const })),
+  ...CAT.map((bar) => ({ bar, part: 'CAT' as const })),
   ...A2.map((bar) => ({ bar, part: 'A2' as const })),
 ];
 export const SONG_BARS = SONG.length;
@@ -276,6 +291,27 @@ function pad(bus: Bus, notes: number[], t: number, dur: number, vol: number) {
   }
 }
 
+/** A soft "mew": a breathy note that slides down a few steps, like a friendly cat. */
+function mew(bus: Bus, m: number, t: number, vol: number) {
+  const { ctx } = bus;
+  const o = ctx.createOscillator();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(mtof(m - 2), t);
+  o.frequency.linearRampToValueAtTime(mtof(m + 1), t + 0.07);
+  o.frequency.exponentialRampToValueAtTime(mtof(m - 5), t + 0.38);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 2200;
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.linearRampToValueAtTime(vol, t + 0.06);
+  amp.gain.setTargetAtTime(0.0001, t + 0.22, 0.08);
+  o.connect(lp).connect(amp);
+  send(bus, amp, 0.9);
+  o.start(t);
+  o.stop(t + 0.7);
+}
+
 /** A very soft shaker tick. */
 function shaker(bus: Bus, t: number, vol: number) {
   const { ctx } = bus;
@@ -319,6 +355,7 @@ export function scheduleBar(bus: Bus, barNo: number, t: number) {
   const ch = CH[bar.chord];
   const arr = arrangement(pass);
   const middle = part === 'B';
+  const cat = part === 'CAT';
   const at = (e: number) => t + e * EIGHTH + swing(e) + human();
 
   // Bass: root on beat 1, the fifth on beat 3, a little pickup on the last eighth
@@ -329,8 +366,10 @@ export function scheduleBar(bus: Bus, barNo: number, t: number) {
   // Pad: soft all the time, fuller in the middle part
   pad(bus, ch.notes, t, BAR, middle || !arr.harp ? 0.022 : 0.011);
 
-  // Harp: a rolling broken chord, an octave up
-  if (arr.harp && !middle) {
+  // Harp: a rolling broken chord, an octave up (the cat tune keeps it light: one pluck per beat)
+  if (cat) {
+    ch.notes.forEach((n, k) => pluck(bus, n + 12, at(k * 2 + 2), 0.035, 0.6));
+  } else if (arr.harp && !middle) {
     const up = ch.notes.map((n) => n + 12);
     const order = [0, 1, 2, 1, 0, 1, 2, 1];
     for (let e = 1; e < 8; e++) pluck(bus, up[order[e]], at(e), e % 2 ? 0.045 : 0.06);
@@ -343,17 +382,23 @@ export function scheduleBar(bus: Bus, barNo: number, t: number) {
   }
 
   // Shaker on the off-beats (not in the quiet middle)
-  if (arr.shaker && !middle) for (let e = 1; e < 8; e += 2) shaker(bus, at(e), e === 3 || e === 7 ? 0.05 : 0.03);
+  if ((arr.shaker || cat) && !middle) for (let e = 1; e < 8; e += 2) shaker(bus, at(e), e === 3 || e === 7 ? 0.05 : 0.03);
 
-  // The tune
+  // The tune (short, tiptoeing plucks in the cat tune, with a soft mew now and then)
   for (const [m, start, len] of PARSED[i]) {
     if (m === null) continue;
     const st = at(start);
     const dur = len * EIGHTH * 0.95;
+    if (cat) {
+      pluck(bus, m, st, 0.1, len > 1 ? 0.9 : 0.45);
+      keys(bus, m, st, Math.min(dur, EIGHTH * 0.6), 0.04);
+      continue;
+    }
     if (arr.lead === 'flute') flute(bus, m, st, dur, 0.11);
     else keys(bus, m, st, dur, 0.13);
     if (arr.lead === 'both' && !middle) flute(bus, m + 12, st, dur, 0.035);
   }
+  for (const [n, e] of bar.mew ?? []) mew(bus, midi(n), at(e), 0.07);
 }
 
 /**

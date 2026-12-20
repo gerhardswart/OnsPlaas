@@ -20,6 +20,7 @@ import type { FeedItem } from '../net/remote';
 import { LIVE_NAME, LIVE_SCENE } from '../net/live';
 import type { FarmScene } from './FarmScene';
 import { loadLook } from '../save';
+import { askReset } from '../reset';
 
 const NOTES = ['Hello, family!', 'Please water the crops', 'I fed the cats!', 'Thank you!', 'Come fishing with me', 'Good night!'];
 
@@ -660,7 +661,7 @@ export class UIScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
     const pw = Math.min(W - u(24), u(kind === 'store' ? 800 : 560));
-    const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' || kind === 'projects' || kind === 'cat' ? 560 : kind === 'cats' ? 520 : kind === 'settings' ? 380 : 440));
+    const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' || kind === 'projects' || kind === 'cat' ? 560 : kind === 'cats' ? 520 : kind === 'settings' ? 450 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
     const card = this.add.graphics();
@@ -720,6 +721,19 @@ export class UIScene extends Phaser.Scene {
         },
       },
     ];
+    rows.push({
+      label: 'Progress',
+      value: 'Reset',
+      pick: () => {
+        this.close();
+        askReset(store.code, () => {
+          store.resetFarm();
+          // Draw the fresh farm from the start: the farmer goes back to the middle
+          (this.scene.get('Farm') as FarmScene).scene.restart();
+          this.time.delayedCall(400, () => this.say('A fresh start! The cats are waiting for you.'));
+        });
+      },
+    });
     const rowH = Math.min(u(84), (a.h - u(50)) / rows.length);
     const bw = Math.min(170, (a.w / DPR) * 0.5);
     rows.forEach((row, i) => {
@@ -733,8 +747,8 @@ export class UIScene extends Phaser.Scene {
         button(this, a.x + a.w - u(12) - u(bw / 2), y + rowH / 2, row.value, () => {
           sfx.tap();
           row.pick();
-          this.open('settings');
-        }, { w: bw, size: 16, fill: 0xeadfc8, color: hex(C.ink) }),
+          if (row.label !== 'Progress') this.open('settings');
+        }, { w: bw, size: 16, fill: row.label === 'Progress' ? 0xf1cfc4 : 0xeadfc8, color: row.label === 'Progress' ? '#9a3a24' : hex(C.ink) }),
       );
     });
     c.add(text(this, a.x + a.w / 2, a.y + a.h - u(22), 'Tap a button to change it', 13, hex(0x6b5a45), 600));

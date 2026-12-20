@@ -644,6 +644,16 @@ class Store extends Phaser.Events.EventEmitter {
     if (id === 'goldfish') this.remote?.post('caught a golden fish!');
   }
 
+  /** Start the whole farm over (asked for with the farm code first). Everyone in the family sees the fresh farm. */
+  resetFarm() {
+    this.apply((s, now) => {
+      const fresh = freshFarm(now);
+      for (const k of Object.keys(s)) delete (s as unknown as Record<string, unknown>)[k];
+      Object.assign(s, fresh);
+    });
+    this.remote?.post('started the family farm over. A fresh start!');
+  }
+
   /** Who this player is, for remembering who petted a cat: the family id online, or "me". */
   playerKey() {
     return this.remote?.uid ?? 'me';

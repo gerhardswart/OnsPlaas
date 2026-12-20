@@ -25,6 +25,10 @@ from Die Bos: Doringbol drops prickles, Distelspringer thistle fluff, Knorstomp 
 pebble, and Christoffel the Golden bell. Each build also needs enough purrs (kept, not spent). Finished builds stand
 on the farm. Family projects are gone; a bridge or greenhouse a family already finished stays finished.
 
+The farm song now has a **cat tune**: a playful, tiptoeing part with soft "mews" on the flute, after the quiet middle part.
+To **start the farm over**, open Menu → Settings → Progress → **Reset** and type the farm code (on a farm played on
+this device only, type RESET). This resets the whole shared farm for everyone in the family.
+
 **Phase 4: playing together live.** When family members are online at the same time,
 every mini game has a **Play together** button. Everyone else on the farm sees an invite
 with a **Join** button, and the one who started presses Start:
