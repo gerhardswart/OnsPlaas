@@ -10,9 +10,9 @@ import { WildsNet } from '../net/wilds';
 import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { itemName, ItemId } from '../game/items';
-import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, POND, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
+import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
 import { WATER_MAX } from '../game/state';
-import { buildWoods, WOODS_PROPS, WOODS_AREAS } from '../world/woods';
+import { buildWoods, WOODS_PROPS } from '../world/woods';
 import { loadLook } from '../save';
 import { store, ActResult, EMOTES, EMOTE_MS, mapOf } from '../game/store';
 import { sfx, music, unlockAudio } from '../sfx';
@@ -245,15 +245,12 @@ export class FarmScene extends Phaser.Scene {
       const g = baked(this, `prop:${this.mapId}:${p.kind}:${p.x}:${p.y}:${p.w}:${p.h}:${fixed}`, box, res, (gr) => drawProp(gr, p, fixed), p.x * T, p.y * T);
       g.setDepth((p.y + p.h) * T - 2);
       if (p.kind === 'dummy') this.targets.push({ x: (p.x + 0.5) * T, y: (p.y + 0.5) * T, g, homeX: g.x });
-      const name = p.kind === 'greenhouse' && this.open.greenhouse ? 'Greenhouse' : p.label;
-      this.label(name, (p.x + p.w / 2) * T, (p.y + p.h) * T + 10);
     }
     // Who is on the other map, shown by the way out
     const post = this.props.find((p) => p.kind === 'post')!;
     this.awayTag = this.makeAwayTag((post.x + 0.5) * T, post.y * T - T * 0.35);
     if (this.onFarm) this.buildFarmBits();
     else {
-      for (const a of WOODS_AREAS) this.label(a.name, a.x * T, a.y * T);
       // On a family farm the monsters are shared through the database
       const net = store.remote ? new WildsNet(store.remote) : null;
       this.mobs = new WoodsMonsters(
@@ -360,13 +357,8 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
-  /** The farm's own labels, the animal pen and its animals. */
+  /** The farm's animal pen and its animals. */
   private buildFarmBits() {
-    this.label('Fields', (FIELD.x + FIELD.w / 2) * T, (FIELD.y + FIELD.h) * T + 10);
-    this.label('Pond: tap to fish', (POND.x + POND.w / 2) * T, (POND.y + POND.h) * T + 8);
-    if (this.open.bridge) this.label('Meadow field', (MEADOW_FIELD.x + MEADOW_FIELD.w / 2) * T, (MEADOW_FIELD.y + MEADOW_FIELD.h) * T + 6);
-    else this.label('Broken bridge: tap it', 26.5 * T, 11.2 * T);
-
     const pen = { x: (PEN.x - 1) * T, y: (PEN.y - 1) * T, w: (PEN.w + 2) * T, h: (PEN.h + 2) * T };
     baked(this, 'penFence', pen, this.res, drawPenFence).setDepth(PEN.y * T + 2);
 
@@ -438,21 +430,6 @@ export class FarmScene extends Phaser.Scene {
     cam.setSize(width, height);
     // Show about 11 tiles of height, but never fewer than 9 tiles across (portrait phones).
     cam.setZoom(Math.min(height / (11 * T), width / (9 * T)));
-  }
-
-  private label(str: string, x: number, y: number) {
-    this.add
-      .text(x, y, str, {
-        fontFamily: FONT,
-        fontSize: '11px',
-        fontStyle: '600',
-        color: hex(C.ink),
-        backgroundColor: 'rgba(255,248,234,0.88)',
-        padding: { x: 5, y: 2 },
-        resolution: DPR * 2.5,
-      })
-      .setOrigin(0.5, 0)
-      .setDepth(10000);
   }
 
   // ---------- Family members on the farm ----------
