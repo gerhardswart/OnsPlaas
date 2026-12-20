@@ -656,11 +656,19 @@ export class UIScene extends Phaser.Scene {
     if (kind === 'settings') this.fillSettings(c, area);
   }
 
-  /** Settings for this device: sound, how the farmer walks, and how hard the games are. */
+  /** Settings for this device: music, sounds, how the farmer walks, and how hard the games are. */
   private fillSettings(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
     const rows: { label: string; value: string; pick: () => void }[] = [
       {
-        label: 'Sound',
+        label: 'Music',
+        value: settings.music ? 'On' : 'Off',
+        pick: () => {
+          settings.music = !settings.music;
+          saveSettings(settings);
+        },
+      },
+      {
+        label: 'Sounds',
         value: settings.sound ? 'On' : 'Off',
         pick: () => {
           settings.sound = !settings.sound;

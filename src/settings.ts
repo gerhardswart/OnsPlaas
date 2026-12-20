@@ -7,11 +7,14 @@ export type WalkMode = 'tap' | 'stick';
 
 export interface Settings {
   difficulty: Difficulty;
+  /** Sound effects (taps, harvests, splashes). */
   sound: boolean;
+  /** Background music. */
+  music: boolean;
   walk: WalkMode;
 }
 
-const DEFAULTS: Settings = { difficulty: 'normal', sound: true, walk: 'tap' };
+const DEFAULTS: Settings = { difficulty: 'normal', sound: true, music: true, walk: 'tap' };
 
 export function loadSettings(): Settings {
   try {
@@ -19,6 +22,8 @@ export function loadSettings(): Settings {
     return {
       difficulty: v.difficulty === 'easy' || v.difficulty === 'tricky' ? v.difficulty : 'normal',
       sound: v.sound !== false,
+      // Older saves had one switch for both: keep music the way sound was
+      music: typeof v.music === 'boolean' ? v.music : v.sound !== false,
       walk: v.walk === 'stick' ? 'stick' : 'tap',
     };
   } catch {
