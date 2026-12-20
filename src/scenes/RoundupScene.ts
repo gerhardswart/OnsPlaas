@@ -6,7 +6,7 @@ import { drawChicken, drawSheep } from '../art/world';
 import { Baked, freeze, resFor } from '../art/bake';
 import { loadLook } from '../save';
 import { settings, Difficulty } from '../settings';
-import { sfx, unlockAudio } from '../sfx';
+import { sfx, unlockAudio, ANIMAL_SOUNDS } from '../sfx';
 import { topBar, introCard, rewardCard, leave, restartOnResize, Together, togetherResult } from './mini';
 import { store } from '../game/store';
 import { LiveState, playerOrder } from '../net/live';
@@ -387,7 +387,7 @@ export class RoundupScene extends Phaser.Scene {
   private penned(b: Beast) {
     b.penned = true;
     b.wait = 0.5;
-    b.kind === 'chicken' ? sfx.cluck() : sfx.pop();
+    b.kind === 'chicken' && ANIMAL_SOUNDS ? sfx.cluck() : sfx.pop();
     const t = text(this, b.x, b.y - u(40), '♥', 26, hex(C.berry), 700).setDepth(9000);
     this.tweens.add({ targets: t, y: t.y - u(30), alpha: 0, duration: 800, onComplete: () => t.destroy() });
   }
