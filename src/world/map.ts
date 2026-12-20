@@ -10,6 +10,9 @@
  * In the woods (world/woods.ts) there is also:
  *   D woods floor        M mossy mushroom hollow floor
  *   B bush (blocks)      R rock (blocks)
+ * At the palace (world/palace.ts) there is also:
+ *   S stone courtyard    K royal carpet path
+ *   H trimmed hedge (blocks)
  *
  * Buildings and props sit on top of the ground and are listed in PROPS.
  */
@@ -17,10 +20,18 @@
 export const MAP_W = 30;
 export const MAP_H = 20;
 
-export type Ground = 'T' | '.' | 'f' | 'P' | '=' | 'w' | 'r' | 'm' | 'N' | '#' | 'b' | 'D' | 'M' | 'B' | 'R';
+export type Ground = 'T' | '.' | 'f' | 'P' | '=' | 'w' | 'r' | 'm' | 'N' | '#' | 'b' | 'D' | 'M' | 'B' | 'R' | 'S' | 'K' | 'H';
 
 /** The maps a farmer can be on. */
-export type MapId = 'farm' | 'woods';
+export type MapId = 'farm' | 'woods' | 'palace';
+
+/** A way off one map onto another: a path through one edge, on this row (left/right) or column (top/bottom). */
+export interface Exit {
+  map: MapId;
+  side: 'left' | 'right' | 'top' | 'bottom';
+  at: number;
+  to: MapId;
+}
 
 export type PropKind =
   | 'house'
@@ -40,7 +51,9 @@ export type PropKind =
   | 'scratchpost'
   | 'cushions'
   | 'fountain'
-  | 'palace';
+  | 'palace'
+  | 'palacesite'
+  | 'catstatue';
 
 export interface Prop {
   kind: PropKind;
@@ -55,6 +68,8 @@ export interface Prop {
   note: string;
   /** A build that only stands on the farm once the family has finished it. */
   needs?: keyof Unlocks;
+  /** For a signpost: the map its path leads to. */
+  to?: MapId;
 }
 
 export const PROPS: Prop[] = [
@@ -66,12 +81,12 @@ export const PROPS: Prop[] = [
   { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Crop Swap', note: 'Ring the bell for Crop Swap.' },
   { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
-  { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Die Bos', note: 'Follow the path left into the woods.' },
+  { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Die Bos', note: 'Follow the path left into the woods.', to: 'woods' },
+  { kind: 'post', x: 13, y: 2, w: 1, h: 1, label: 'Die Paleis', note: "Follow the path up to Lord Snorbaard's palace.", to: 'palace' },
   // Lord Snorbaard's builds: they appear when the family finishes them
   { kind: 'scratchpost', x: 15, y: 9, w: 1, h: 1, label: 'Scratching post', note: 'The cats love to scratch here.', needs: 'post' },
   { kind: 'cushions', x: 21, y: 10, w: 2, h: 1, label: 'Cushion pile', note: 'Soft cushions for the cats.', needs: 'cushions' },
   { kind: 'fountain', x: 18, y: 9, w: 2, h: 2, label: 'Fish fountain', note: 'Hertog likes to sit by it.', needs: 'fountain' },
-  { kind: 'palace', x: 21, y: 7, w: 3, h: 2, label: "Lord Snorbaard's palace", note: 'A palace fit for a Cat Lord.', needs: 'palace' },
 ];
 
 /** The props standing on the farm now (builds only once they are finished). */
@@ -79,6 +94,34 @@ export const propsFor = (open: Unlocks) => PROPS.filter((p) => !p.needs || open[
 
 /** The row of the path that leads off the left of the farm into the woods. */
 export const GATE_ROW = 12;
+
+/** The column of the path that leads off the top of the farm, up to Lord Snorbaard's palace. */
+export const PALACE_COL = 12;
+/** The column of the palace's carpet path, which leads off the bottom of the palace grounds to the farm. */
+export const PALACE_GATE_COL = 15;
+
+/** Every way from one map to another. */
+export const EXITS: Exit[] = [
+  { map: 'farm', side: 'left', at: GATE_ROW, to: 'woods' },
+  { map: 'farm', side: 'top', at: PALACE_COL, to: 'palace' },
+  { map: 'woods', side: 'right', at: GATE_ROW, to: 'farm' },
+  { map: 'palace', side: 'bottom', at: PALACE_GATE_COL, to: 'farm' },
+];
+
+/** Where you arrive on a map coming from another (in tiles, feet): on the path, a step in from that edge. */
+export function arriveAt(map: MapId, from: MapId) {
+  const e = EXITS.find((x) => x.map === map && x.to === from) ?? EXITS.find((x) => x.map === map)!;
+  switch (e.side) {
+    case 'left':
+      return { x: 1.4, y: e.at + 0.55, side: e.side };
+    case 'right':
+      return { x: MAP_W - 1.4, y: e.at + 0.55, side: e.side };
+    case 'top':
+      return { x: e.at + 0.5, y: 1.4, side: e.side };
+    default:
+      return { x: e.at + 0.5, y: MAP_H - 1.4, side: e.side };
+  }
+}
 
 /** Where the pond is, for drawing it as one rounded shape. */
 export const POND = { x: 19, y: 14, w: 5, h: 4 };
@@ -138,6 +181,8 @@ export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }
   fill(10, 3, 1, 1, '=');
   fill(11, 3, 1, 1, '=');
   fill(14, 13, 1, 2, '=');
+  // Up past Lord Snorbaard's cushion and off the top edge, to his palace
+  fill(PALACE_COL, 0, 1, 3, '=');
 
   fill(FIELD.x, FIELD.y, FIELD.w, FIELD.h, 'P');
   fill(POND.x, POND.y, POND.w, POND.h, 'w');
@@ -160,14 +205,14 @@ export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }
 
   // A few trees inside the farm for shade and depth
   for (const [x, y] of [
-    [8, 2], [13, 2], [25, 7], [24, 11], [2, 18 - 1], [12, 17], [17, 16], [25, 16], [1, 9], [20, 8], [7, 12 - 1],
+    [8, 2], [25, 7], [24, 11], [2, 18 - 1], [12, 17], [17, 16], [25, 16], [1, 9], [20, 8], [7, 12 - 1],
   ]) {
     if (g[y][x] === '.' || g[y][x] === 'f') g[y][x] = 'T';
   }
   return g;
 }
 
-const SOLID = new Set<Ground>(['T', 'w', 'r', '#', 'b', 'B', 'R']);
+const SOLID = new Set<Ground>(['T', 'w', 'r', '#', 'b', 'B', 'R', 'H']);
 
 export function isSolid(g: Ground[][], tx: number, ty: number) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;

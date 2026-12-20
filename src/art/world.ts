@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
-import { drawCatLord, drawScratchPost, drawCushions, drawFountain, drawPalace } from './catBuilds';
+import { drawCatLord, drawScratchPost, drawCushions, drawFountain, drawPalace, drawPalaceSite, drawCatStatue } from './catBuilds';
 import { C } from './palette';
 import { TILE } from '../config';
 import { Ground, MAP_H, MAP_W, POND, PEN, RIVER_X, BRIDGE, Prop, hash } from '../world/map';
 import { CAMP } from '../world/woods';
+import { PALACE, COURT, POOLS } from '../world/palace';
 
 type G = Phaser.GameObjects.Graphics;
 const T = TILE;
@@ -369,13 +370,15 @@ export function drawProp(g: G, p: Prop, repaired = false) {
       break;
     }
     case 'post': {
-      // A signpost whose arrow points the way out of this map (left on the farm, right in the woods)
-      const left = p.x < MAP_W / 2;
+      // A signpost whose arrow points the way out of this map: left, right, up (to the palace) or down
+      const way = p.to === 'palace' ? 'up' : p.to === 'farm' && p.y > MAP_H / 2 + 3 ? 'down' : p.x < MAP_W / 2 ? 'left' : 'right';
       g.fillStyle(C.trunk, 1);
       g.fillRect(T * 0.46, T * 0.3, 5, T * 0.68);
       g.fillStyle(C.wood, 1);
-      if (left) g.fillTriangle(-T * 0.08, T * 0.35, T * 0.12, T * 0.12, T * 0.12, T * 0.58);
-      else g.fillTriangle(T * 1.08, T * 0.35, T * 0.88, T * 0.12, T * 0.88, T * 0.58);
+      if (way === 'left') g.fillTriangle(-T * 0.08, T * 0.35, T * 0.12, T * 0.12, T * 0.12, T * 0.58);
+      else if (way === 'right') g.fillTriangle(T * 1.08, T * 0.35, T * 0.88, T * 0.12, T * 0.88, T * 0.58);
+      else if (way === 'up') g.fillTriangle(T * 0.2, T * 0.17, T * 0.8, T * 0.17, T * 0.5, -T * 0.12);
+      else g.fillTriangle(T * 0.25, T * 0.53, T * 0.75, T * 0.53, T * 0.5, T * 0.78);
       g.fillRoundedRect(T * 0.1, T * 0.15, T * 0.8, T * 0.4, 4);
       g.fillStyle(C.woodDark, 1);
       g.fillRect(T * 0.24, T * 0.29, T * 0.52, 3);
@@ -458,7 +461,11 @@ export function drawProp(g: G, p: Prop, repaired = false) {
     case 'fountain':
       return drawFountain(g);
     case 'palace':
-      return drawPalace(g);
+      return drawPalace(g, w, h);
+    case 'palacesite':
+      return drawPalaceSite(g, w, h);
+    case 'catstatue':
+      return drawCatStatue(g);
   }
 }
 
@@ -537,6 +544,88 @@ export function drawWoodsGround(g: G, ground: Ground[][]) {
     }
   }
 }
+
+/** Draw the ground of Die Paleis: lawns and flowers, the stone courtyard, the royal carpet, hedges and lily pools. */
+export function drawPalaceGround(g: G, ground: Ground[][]) {
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const c = ground[y][x];
+      const X = x * T;
+      const Y = y * T;
+      const h = hash(x + 40, y);
+      const stone = c === 'S' || (c === '#' && y <= PALACE.y + PALACE.h + 3 && x >= COURT.x && x < COURT.x + COURT.w);
+      // Neatly mown stripes on the lawn
+      g.fillStyle(x % 2 ? C.grassA : C.meadow, 1);
+      g.fillRect(X, Y, T, T);
+      if (stone) {
+        g.fillStyle(STONE, 1);
+        g.fillRect(X, Y, T, T);
+        g.lineStyle(1.5, STONE_LINE, 1);
+        g.strokeRect(X + 1, Y + 1, T - 2, T - 2);
+        if (h < 0.3) {
+          g.fillStyle(STONE_LINE, 0.6);
+          g.fillCircle(X + T * (0.3 + h), Y + T * 0.6, 1.8);
+        }
+      }
+      if (c === 'f') {
+        const cols = [C.white, C.flowerPink, C.flowerYellow, 0xd6a8f0];
+        for (let i = 0; i < 3; i++) {
+          const a = hash(x + i * 7, y + i * 3 + 40);
+          g.fillStyle(cols[(i + Math.floor(h * 9)) % 4], 1);
+          g.fillCircle(X + T * (0.15 + a * 0.7), Y + T * (0.2 + hash(y + 40, x + i) * 0.65), 2.8);
+        }
+      }
+      if (c === 'K') {
+        // Velvet carpet with gold edges and little gold paws down the middle
+        g.fillStyle(STONE, 1);
+        g.fillRect(X, Y, T, T);
+        g.fillStyle(CARPET, 1);
+        g.fillRect(X + T * 0.1, Y, T * 0.8, T);
+        g.fillStyle(C.gold, 1);
+        g.fillRect(X + T * 0.1, Y, 3, T);
+        g.fillRect(X + T * 0.9 - 3, Y, 3, T);
+        if (y % 2 === 0) {
+          g.fillStyle(CARPET_LIGHT, 1);
+          g.fillEllipse(X + T / 2, Y + T * 0.58, T * 0.22, T * 0.17);
+          for (const [px, py] of [[-0.12, -0.12], [-0.04, -0.2], [0.04, -0.2], [0.12, -0.12]] as const) g.fillCircle(X + T * (0.5 + px), Y + T * (0.58 + py), 2);
+        }
+      }
+      if (c === 'H') {
+        // A neatly trimmed hedge block
+        g.fillStyle(C.shadow, 0.16);
+        g.fillRect(X, Y + T * 0.78, T, T * 0.2);
+        g.fillStyle(C.bush, 1);
+        g.fillRoundedRect(X - 1, Y + T * 0.12, T + 2, T * 0.76, 6);
+        g.fillStyle(C.bushLight, 1);
+        g.fillRoundedRect(X - 1, Y + T * 0.12, T + 2, T * 0.3, 6);
+        g.fillStyle(C.treeLight, 1);
+        g.fillCircle(X + T * (0.2 + h * 0.6), Y + T * 0.26, 2.5);
+      }
+    }
+  }
+  // Lily pools: round, with a stone rim
+  for (const p of POOLS) {
+    const px = p.x * T, py = p.y * T, pw = p.w * T, ph = p.h * T;
+    g.fillStyle(STONE_LINE, 1);
+    g.fillRoundedRect(px - 5, py - 5, pw + 10, ph + 10, T * 0.8);
+    g.fillStyle(STONE, 1);
+    g.fillRoundedRect(px - 2, py - 2, pw + 4, ph + 4, T * 0.75);
+    g.fillStyle(C.water, 1);
+    g.fillRoundedRect(px + 5, py + 5, pw - 10, ph - 10, T * 0.6);
+    g.fillStyle(C.waterLight, 1);
+    for (let i = 0; i < 4; i++) g.fillRoundedRect(px + T * (0.6 + hash(i, p.x) * (p.w - 1.6)), py + T * (0.5 + hash(p.x, i) * (p.h - 1.2)), T * 0.45, 3, 1.5);
+    g.fillStyle(C.leaf, 1);
+    g.fillCircle(px + T * 0.9, py + ph - T * 0.8, 7);
+    g.fillCircle(px + pw - T * 1.0, py + T * 0.8, 6);
+    g.fillStyle(C.flowerPink, 1);
+    g.fillCircle(px + T * 0.95, py + ph - T * 0.85, 2.5);
+  }
+}
+
+const STONE = 0xeee2cc;
+const STONE_LINE = 0xd8c8a8;
+const CARPET = 0xb8455a;
+const CARPET_LIGHT = 0xd8697c;
 
 export type CropKind = 'carrot' | 'berry' | 'pumpkin' | 'wheat';
 export const CROPS: CropKind[] = ['carrot', 'berry', 'pumpkin', 'wheat'];

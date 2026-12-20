@@ -177,7 +177,7 @@ export class UIScene extends Phaser.Scene {
     // Top left: the family's purrs on the farm (tap for the cats), or this farmer's health bar in the woods
     const pillH = u(46);
     let pillW: number;
-    if (store.map === 'farm') {
+    if (store.map !== 'woods') {
       const purrText = text(this, 0, 0, String(s.purrs), 20, hex(C.ink), 700).setOrigin(0, 0.5);
       pillW = u(46) + purrText.width + u(18);
       const pill = this.add.graphics();
@@ -237,7 +237,7 @@ export class UIScene extends Phaser.Scene {
     }
 
     // Menu button, top right: opens a drop-down with Cats, Projects, Storehouse, Farmer and Settings
-    const farm = store.map === 'farm';
+    const farm = store.map !== 'woods';
     const catsCall = farm && (store.anyCatSad() || this.anyGift());
     const projReady = farm && canGiveAny(s);
     const mw = u(108);
@@ -277,7 +277,7 @@ export class UIScene extends Phaser.Scene {
     this.buildMenu(W - m, m + pillH + u(10), catsCall, projReady);
 
     // Hint, under the top row
-    const hint = store.map === 'woods' ? woodsHint(store.tool) : hintFor(s);
+    const hint = store.map === 'woods' ? woodsHint(store.tool) : store.map === 'palace' ? palaceHint(s) : hintFor(s);
     const narrow = W / DPR < 640;
     const hintY = narrow ? m + pillH + u(20) : m + pillH / 2;
     const ht = text(this, W / 2, hintY, hint, 15, hex(C.ink), 600);
@@ -387,7 +387,7 @@ export class UIScene extends Phaser.Scene {
     }
 
     // In the woods: big Sword and Bow buttons instead of the farm tools
-    if (store.map !== 'farm') {
+    if (store.map === 'woods') {
       const x1 = m + r + u(4);
       const x2 = x1 + r * 2 + u(16);
       for (const [x, kind] of [[x1, 'sword'], [x2, 'bow']] as const) {
@@ -432,7 +432,7 @@ export class UIScene extends Phaser.Scene {
     const s = store.s;
     const rows: Row[] = [];
     // The woods keep the screen clear for fighting: farm jobs stay on the farm
-    if (store.map === 'farm') {
+    if (store.map !== 'woods') {
       const total = ITEM_IDS.reduce((t, id) => t + s.store[id], 0);
       rows.push(
         {
@@ -996,7 +996,7 @@ export class UIScene extends Phaser.Scene {
       const sprite = new CritterSprite(this, cx, a.y + u(50), CRITTERS[mb.critter] ?? CRITTERS[0], SCARVES[mb.scarf] ?? SCARVES[0], u(52));
       c.add(sprite.g);
       c.add(text(this, cx, a.y + u(60), mb.name, 13, hex(C.ink), 700));
-      c.add(text(this, cx, a.y + u(76), mb.online ? (mb.pos && mapOf(mb) === 'woods' ? 'in Die Bos now' : 'on the farm now') : ago(mb.lastSeen, now), 11, mb.online ? '#2e7d32' : '#7a6a52', 600));
+      c.add(text(this, cx, a.y + u(76), mb.online ? (mb.pos ? WHERE[mapOf(mb)] : 'on the farm now') : ago(mb.lastSeen, now), 11, mb.online ? '#2e7d32' : '#7a6a52', 600));
     });
 
     // Quick notes
@@ -1209,6 +1209,14 @@ function mins(ms: number) {
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
   return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+/** Where a family member is, in the family panel. */
+const WHERE = { farm: 'on the farm now', woods: 'in Die Bos now', palace: 'at the palace now' } as const;
+
+function palaceHint(s: FarmState) {
+  if (s.projects.palace?.done) return "Lord Snorbaard's palace: follow the carpet down to go home";
+  return 'Tap the building site to help build the palace';
 }
 
 function woodsHint(tool: string | null) {

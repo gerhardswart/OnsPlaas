@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { TILE, WALK_SPEED, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
-import { drawGround, drawWoodsGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
+import { drawGround, drawWoodsGround, drawPalaceGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
 import { drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
 import { WEAPONS, WeaponKind, isWeapon, ARROW_SPEED } from '../game/weapons';
 import { WoodsMonsters, Mob } from './woodsMonsters';
@@ -10,9 +10,10 @@ import { WildsNet } from '../net/wilds';
 import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { itemName, ItemId } from '../game/items';
-import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
+import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
 import { WATER_MAX } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
+import { buildPalace, palaceProps } from '../world/palace';
 import { loadLook } from '../save';
 import { store, ActResult, EMOTES, EMOTE_MS, mapOf } from '../game/store';
 import { sfx, music, unlockAudio, ANIMAL_SOUNDS } from '../sfx';
@@ -66,13 +67,10 @@ const TAP_MS = 350;
 const REACH = T * 0.8;
 /** Walk this close to the edge of the map on the path, and you go to the next map. */
 const EXIT_EDGE = T * 0.6;
-/** Where you arrive on each map (in tiles): on the path, a step in from the edge you came through. */
-const ARRIVE: Record<MapId, { x: number; y: number }> = {
-  farm: { x: 1.4, y: GATE_ROW + 0.55 },
-  woods: { x: MAP_W - 1.4, y: GATE_ROW + 0.55 },
-};
-/** Heading of the list of family members on the other map. */
-const AWAY_ON: Record<MapId, string> = { farm: 'On the farm', woods: 'In Die Bos' };
+/** Heading of the list of family members on another map. */
+const AWAY_ON: Record<MapId, string> = { farm: 'On the farm', woods: 'In Die Bos', palace: 'At Die Paleis' };
+/** The name shown when you arrive on a map. */
+const MAP_NAME: Record<MapId, string> = { farm: 'Ons Plaas', woods: 'Die Bos', palace: 'Die Paleis' };
 
 interface Rect {
   x: number;
@@ -137,8 +135,8 @@ export class FarmScene extends Phaser.Scene {
   private props: Prop[] = PROPS;
   /** True while fading out to another map, so the farmer is not taken off the family's screens. */
   private switching = false;
-  /** "In Die Bos: Mia" beside the way out, so you know who is on the other map. */
-  private awayTag!: Phaser.GameObjects.Text;
+  /** "In Die Bos: Mia" beside each way out, so you know who is on the map it leads to. */
+  private awayTags: { to: MapId; tag: Phaser.GameObjects.Text }[] = [];
   /** Things to hit in the woods, and the time until this farmer's next attack. */
   private targets: Target[] = [];
   private atkCd = 0;
@@ -172,13 +170,17 @@ export class FarmScene extends Phaser.Scene {
     return this.mapId === 'farm';
   }
 
-  create(data?: { x?: number; y?: number; cheer?: string; map?: MapId; arrived?: boolean }) {
+  private get inWoods() {
+    return this.mapId === 'woods';
+  }
+
+  create(data?: { x?: number; y?: number; cheer?: string; map?: MapId; arrived?: boolean; from?: MapId }) {
     this.mapId = data?.map ?? 'farm';
     store.setMap(this.mapId);
     this.switching = false;
     this.open = store.unlocks();
-    this.ground = this.onFarm ? buildGround(this.open) : buildWoods();
-    this.props = this.onFarm ? propsFor(this.open) : WOODS_PROPS;
+    this.ground = this.onFarm ? buildGround(this.open) : this.inWoods ? buildWoods() : buildPalace(this.open);
+    this.props = this.onFarm ? propsFor(this.open) : this.inWoods ? WOODS_PROPS : palaceProps(this.open);
     this.animals = [];
     this.plots = [];
     this.target = null;
@@ -201,7 +203,8 @@ export class FarmScene extends Phaser.Scene {
     const groundKey = `ground:${this.mapId}:${unlockSig(this.open)}`;
     const ground = baked(this, groundKey, { x: 0, y: 0, w: MAP_W * T, h: MAP_H * T }, res, (g) => {
       if (this.onFarm) drawGround(g, this.ground);
-      else drawWoodsGround(g, this.ground);
+      else if (this.inWoods) drawWoodsGround(g, this.ground);
+      else drawPalaceGround(g, this.ground);
     }).setDepth(-10);
     // The ground is the one big texture: let it go with the map, so two maps never sit in memory together
     this.events.once('shutdown', () => this.textures.remove(ground.art));
@@ -223,10 +226,10 @@ export class FarmScene extends Phaser.Scene {
       if (this.sys.isSleeping()) return;
       // A family project opened a new part of the farm (maybe on someone else's phone): rebuild the map.
       const u = store.unlocks();
-      if (this.onFarm && unlockSig(u) !== unlockSig(this.open)) {
+      if (!this.inWoods && unlockSig(u) !== unlockSig(this.open)) {
         const fresh = PROJECTS.filter((p) => u[p.id] && !this.open[p.id]).pop();
         const cheer = fresh ? `${fresh.name} is finished! ${fresh.reward}.` : '';
-        this.scene.restart({ x: this.player.x, y: this.player.y, cheer });
+        this.scene.restart({ map: this.mapId, x: this.player.x, y: this.player.y, cheer });
         return;
       }
       this.refreshPlots();
@@ -250,14 +253,15 @@ export class FarmScene extends Phaser.Scene {
 
     for (const p of this.props) {
       const fixed = p.kind === 'greenhouse' && this.open.greenhouse;
-      const box = { x: -T, y: -T * 1.5, w: (p.w + 2) * T, h: (p.h + 2) * T };
+      // The palace's tower roofs and flags reach high above it
+      const up = p.kind === 'palace' ? T * 2.8 : T * 1.5;
+      const box = { x: -T, y: -up, w: (p.w + 2) * T, h: p.h * T + up + T * 0.5 };
       const g = baked(this, `prop:${this.mapId}:${p.kind}:${p.x}:${p.y}:${p.w}:${p.h}:${fixed}`, box, res, (gr) => drawProp(gr, p, fixed), p.x * T, p.y * T);
       g.setDepth((p.y + p.h) * T - 2);
       if (p.kind === 'dummy') this.targets.push({ x: (p.x + 0.5) * T, y: (p.y + 0.5) * T, g, homeX: g.x });
     }
-    // Who is on the other map, shown by the way out
-    const post = this.props.find((p) => p.kind === 'post')!;
-    this.awayTag = this.makeAwayTag((post.x + 0.5) * T, post.y * T - T * 0.35);
+    // Who is on the other maps, shown by each way out
+    this.awayTags = this.props.filter((p) => p.kind === 'post' && p.to).map((p) => ({ to: p.to!, tag: this.makeAwayTag((p.x + 0.5) * T, p.y * T - T * 0.35) }));
     if (this.onFarm) {
       this.buildFarmBits();
       const cats = (this.cats = new FarmCats(this, this.ground, res));
@@ -265,7 +269,7 @@ export class FarmScene extends Phaser.Scene {
         cats.destroy();
         if (this.cats === cats) this.cats = null;
       });
-    } else {
+    } else if (this.inWoods) {
       // On a family farm the monsters are shared through the database
       const net = store.remote ? new WildsNet(store.remote) : null;
       this.mobs = new WoodsMonsters(
@@ -286,10 +290,10 @@ export class FarmScene extends Phaser.Scene {
       });
     }
     // Music for this map. It rests while a mini game is open on top (they have their own sounds).
-    music.play(this.onFarm ? 'farm' : 'woods');
+    music.play(this.inWoods ? 'woods' : 'farm');
     const onPause = () => music.stop();
     const onMusicResume = () => {
-      if (this.onFarm) music.play('farm');
+      if (!this.inWoods) music.play('farm');
       else if (this.mobs && !this.clearing) music.play(this.mobs.bossAwake ? 'boss' : 'woods');
     };
     this.events.on('pause', onPause);
@@ -302,7 +306,13 @@ export class FarmScene extends Phaser.Scene {
 
     const look = loadLook();
     this.player = new CritterSprite(this, data?.x ?? SPAWN.x * T, data?.y ?? SPAWN.y * T, CRITTERS[look.critter], SCARVES[look.scarf], T * 1.15);
-    if (data?.arrived) this.player.lookAt(this.onFarm ? this.player.x + T : this.player.x - T, this.player.y);
+    if (data?.arrived && data.from) {
+      // Face into the map, away from the edge just walked through
+      const side = arriveAt(this.mapId, data.from).side;
+      const dx = side === 'left' ? T : side === 'right' ? -T : 0;
+      const dy = side === 'top' ? T : side === 'bottom' ? -T : 0;
+      this.player.lookAt(this.player.x + dx, this.player.y + dy);
+    }
     this.marker = this.add.graphics().setDepth(-5);
     this.held = this.add.graphics();
     this.heldSig = '';
@@ -359,7 +369,7 @@ export class FarmScene extends Phaser.Scene {
     this.scene.launch('UI');
     if (data?.arrived) {
       cam.fadeIn(300, 0, 0, 0);
-      const name = this.onFarm ? 'Ons Plaas' : 'Die Bos';
+      const name = MAP_NAME[this.mapId];
       this.time.delayedCall(250, () => this.toast(name, this.player.x, this.player.y - T * 1.4));
     }
     if (data?.cheer) {
@@ -418,19 +428,28 @@ export class FarmScene extends Phaser.Scene {
     this.marker.clear();
     this.highlight.clear();
     sfx.tap();
-    const to = ARRIVE[map];
+    const from = this.mapId;
+    const to = arriveAt(map, from);
     const cam = this.cameras.main;
-    cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.scene.restart({ map, x: to.x * T, y: to.y * T, arrived: true }));
+    cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.scene.restart({ map, x: to.x * T, y: to.y * T, arrived: true, from }));
     cam.fadeOut(300, 0, 0, 0);
   }
 
   /** On the path, at the edge of the map: time to go to the other map. */
   private checkExit() {
     if (this.switching) return;
-    const row = Math.floor(this.player.y / T);
-    if (row !== GATE_ROW) return;
-    if (this.onFarm && this.player.x < EXIT_EDGE) this.goMap('woods');
-    else if (!this.onFarm && this.player.x > MAP_W * T - EXIT_EDGE) this.goMap('farm');
+    const { x, y } = this.player;
+    const row = Math.floor(y / T);
+    const col = Math.floor(x / T);
+    for (const e of EXITS) {
+      if (e.map !== this.mapId) continue;
+      const out =
+        e.side === 'left' ? row === e.at && x < EXIT_EDGE
+        : e.side === 'right' ? row === e.at && x > MAP_W * T - EXIT_EDGE
+        : e.side === 'top' ? col === e.at && y < EXIT_EDGE
+        : col === e.at && y > MAP_H * T - EXIT_EDGE;
+      if (out) return this.goMap(e.to);
+    }
   }
 
   /** A tree, baked once per size (the variant is rounded to 16 sizes, too small a step to see). */
@@ -452,9 +471,18 @@ export class FarmScene extends Phaser.Scene {
   /** Add, update or remove the farmers of family members who are on the farm right now. */
   private syncOthers() {
     const here = new Set<string>();
-    const away = store.othersAround().filter((m) => mapOf(m) !== this.mapId).map((m) => m.name);
-    const other: MapId = this.onFarm ? 'woods' : 'farm';
-    this.awayTag.setText(away.length ? `${AWAY_ON[other]}:\n${away.slice(0, 3).join(', ')}${away.length > 3 ? '…' : ''}` : '').setVisible(away.length > 0);
+    const away = store.othersAround().filter((m) => mapOf(m) !== this.mapId);
+    for (const { to, tag } of this.awayTags) {
+      // The way home to the farm shows everyone who is away from here; other ways show the map they lead to
+      const lines = (Object.keys(AWAY_ON) as MapId[])
+        .filter((map) => map !== this.mapId && (map === to || to === 'farm'))
+        .map((map) => {
+          const names = away.filter((m) => mapOf(m) === map).map((m) => m.name);
+          return names.length ? `${AWAY_ON[map]}:\n${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}` : '';
+        })
+        .filter(Boolean);
+      tag.setText(lines.join('\n')).setVisible(lines.length > 0);
+    }
     for (const m of store.othersOnMap(this.mapId)) {
       here.add(m.uid);
       const crit = CRITTERS[m.critter] ?? CRITTERS[0];
@@ -879,7 +907,7 @@ export class FarmScene extends Phaser.Scene {
   private autoAttack(dt: number) {
     this.atkCd = Math.max(0, this.atkCd - dt);
     const tool = store.tool;
-    if (this.onFarm || !isWeapon(tool) || this.atkCd > 0 || this.switching) return;
+    if (!this.inWoods || !isWeapon(tool) || this.atkCd > 0 || this.switching) return;
     const w = WEAPONS[tool];
     const c = this.chest(this.player);
     if (this.fainted) return;
@@ -1237,6 +1265,7 @@ export class FarmScene extends Phaser.Scene {
       case 'catlord':
         return this.ui.openProjects();
       case 'greenhouse':
+      case 'palacesite':
         return this.ui.openProjects();
       case 'post':
         // The signpost to the other map: walk on along the path through the edge
