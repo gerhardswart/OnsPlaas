@@ -6,6 +6,9 @@ export const ANIMAL_SOUNDS = false;
 
 /** Tiny synthesised sound effects. No audio files to download. */
 let ctx: AudioContext | null = null;
+/** True while a music beat is playing, so its notes follow the Music switch, not the Sounds one. */
+let inMusic = false;
+const allowed = () => (inMusic ? settings.music : settings.sound);
 
 /** Browsers only allow sound after a tap, so call this from the first tap. */
 export function unlockAudio() {
@@ -18,7 +21,7 @@ export function unlockAudio() {
 }
 
 function tone(freq: number, dur = 0.1, type: OscillatorType = 'sine', vol = 0.08, delay = 0, slideTo?: number) {
-  if (!ctx || !settings.sound) return;
+  if (!ctx || !allowed()) return;
   const t = ctx.currentTime + delay;
   const o = ctx.createOscillator();
   const g = ctx.createGain();
@@ -36,7 +39,7 @@ let noise: AudioBuffer | null = null;
 
 /** A short, soft puff of filtered noise: a footstep on grass. */
 function step(pitch: number) {
-  if (!ctx || !settings.sound) return;
+  if (!ctx || !allowed()) return;
   if (!noise) {
     noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.12), ctx.sampleRate);
     const d = noise.getChannelData(0);
@@ -59,7 +62,7 @@ function step(pitch: number) {
 
 /** A short puff of noise through a filter: leaves bursting, a soft thump. */
 function puff(freq: number, dur: number, vol: number) {
-  if (!ctx || !settings.sound) return;
+  if (!ctx || !allowed()) return;
   const t = ctx.currentTime;
   const len = Math.floor(ctx.sampleRate * dur);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -109,7 +112,15 @@ let farmSong: FarmSong | null = null;
 
 /** One beat of music: a wandering melody over a slow bass; faster and bolder while Christoffel is awake. */
 function playBeat() {
-  if (!tune || !ctx || !settings.sound || document.hidden) return;
+  if (!tune || !ctx || !settings.music || document.hidden) return;
+  inMusic = true;
+  try {
+    beatOf();
+  } finally {
+    inMusic = false;
+  }
+}
+function beatOf() {
   if (tune === 'swap') return swapBeat();
   const boss = tune === 'boss';
   const bar = beat % 8;
@@ -149,7 +160,7 @@ export const music = {
       // The song needs the audio context, which only exists after the first tap
       const begin = () => {
         if (!ctx || tune !== 'farm') return false;
-        farmSong ??= new FarmSong(ctx, 0.35, () => !!settings.sound && !document.hidden);
+        farmSong ??= new FarmSong(ctx, 0.35, () => settings.music && !document.hidden);
         farmSong.start();
         return true;
       };
