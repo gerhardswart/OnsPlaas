@@ -1,7 +1,7 @@
 import { CropKind, CROP_DEFS, ITEM_IDS, ItemId, OLD_MEALS, TreatKind, isTreat } from './items';
 import { CATS, CatId, catDef, STARTER_CATS, MOOD_MAX, MOOD_STEP_MS, HAPPY, OKAY, PET_MS, GIFT_MS, GIFTS, GIFT_COUNT } from './cats';
 import { FIELD, MEADOW_FIELD, Unlocks } from '../world/map';
-import { GREENHOUSE_SPEED, PROJECTS, ProjectId, projectDef } from './projects';
+import { GREENHOUSE_SPEED, PROJECTS, ProjectId, projectDef, POST_PACE, PALACE_PACE } from './projects';
 
 /**
  * The farm's saved state. Plain JSON on purpose: in Phase 2 this same shape is
@@ -70,7 +70,8 @@ export function freshFarm(now = Date.now()): FarmState {
 
 /** Which parts of the farm are open, from the finished projects. */
 export function unlocksOf(s: FarmState): Unlocks {
-  return { bridge: !!s.projects.bridge?.done, greenhouse: !!s.projects.greenhouse?.done };
+  const d = (id: ProjectId) => !!s.projects[id]?.done;
+  return { bridge: d('bridge'), greenhouse: d('greenhouse'), post: d('post'), cushions: d('cushions'), fountain: d('fountain'), palace: d('palace') };
 }
 
 /** Growth time multiplier: the repaired greenhouse makes every crop grow faster. */
@@ -204,8 +205,11 @@ export function harvestOn(s: FarmState, x: number, y: number) {
 // ---------- Cats ----------
 
 /** The cats living on this farm now. */
-export function catsHere(_s: FarmState): CatId[] {
-  return [...STARTER_CATS];
+export function catsHere(s: FarmState): CatId[] {
+  const ids: CatId[] = [...STARTER_CATS];
+  if (s.projects.cushions?.done) ids.push('skaduwee');
+  if (s.projects.fountain?.done) ids.push('hertog');
+  return ids;
 }
 
 /** Every cat that lives here gets a mood. A cat that just moved in arrives happy. */
@@ -214,8 +218,9 @@ export function settleCats(s: FarmState, now: number) {
 }
 
 /** How long one mood step lasts for this cat (ms). */
-export function moodStep(_s: FarmState, id: CatId) {
-  return MOOD_STEP_MS * (catDef(id)?.pace ?? 1);
+export function moodStep(s: FarmState, id: CatId) {
+  const builds = (s.projects.post?.done ? POST_PACE : 1) * (s.projects.palace?.done ? PALACE_PACE : 1);
+  return MOOD_STEP_MS * (catDef(id)?.pace ?? 1) * builds;
 }
 
 /** A cat's mood right now: 0 Sulky to 4 Purring. */
@@ -267,6 +272,8 @@ export function petOn(s: FarmState, id: CatId, who: string, now: number): PetRes
   const c = s.cats[id]!;
   c.pets = { ...(c.pets ?? {}), [who]: now };
   s.purrs += purrs;
+  // More purrs can finish a build that was only waiting for them
+  if (purrs) finishReadyOn(s, now);
   return { mood: after, purrs };
 }
 
@@ -293,6 +300,7 @@ export function feedOn(s: FarmState, id: CatId, treat: TreatKind, now: number): 
   setMood(s, id, after, now);
   const purrs = fav ? 2 : 1;
   s.purrs += purrs;
+  finishReadyOn(s, now);
   return { mood: after, purrs, fav };
 }
 
@@ -334,7 +342,12 @@ export function projectReady(s: FarmState, pid: ProjectId) {
   return s.purrs >= def.purrs && Object.keys(def.need).every((id) => stillNeeds(s, pid, id as ItemId) === 0);
 }
 
-/** Finish every project that is ready. Returns the ones that finished just now. */
+/** The build Lord Snorbaard wants next (they are done in order), or null when all are finished. */
+export function currentBuild(s: FarmState): ProjectId | null {
+  return PROJECTS.find((p) => !s.projects[p.id]?.done)?.id ?? null;
+}
+
+/** Finish every build that is ready. Returns the ones that finished just now. */
 export function finishReadyOn(s: FarmState, now: number) {
   const done: ProjectId[] = [];
   for (const def of PROJECTS) {
@@ -344,12 +357,16 @@ export function finishReadyOn(s: FarmState, now: number) {
       done.push(def.id);
     }
   }
+  if (!done.length) return done;
+  // A new cat moves in happy, and the palace throws a party: every cat purrs
+  settleCats(s, now);
+  if (done.includes('palace')) for (const id of catsHere(s)) setMood(s, id, MOOD_MAX, now);
   return done;
 }
 
 /** Give a project as many of `item` from the storehouse as it still needs. Returns how many were given. */
 export function giveOn(s: FarmState, pid: ProjectId, item: ItemId, now: number) {
-  if (!projectDef(pid) || s.projects[pid]?.done) return 0;
+  if (!projectDef(pid) || s.projects[pid]?.done || currentBuild(s) !== pid) return 0;
   const n = Math.min(s.store[item] ?? 0, stillNeeds(s, pid, item));
   if (n <= 0) return 0;
   const p = (s.projects[pid] ??= { got: {} });

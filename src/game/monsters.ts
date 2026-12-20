@@ -63,27 +63,22 @@ export const BOSS_HOME = { x: 4.5, y: 5.2 };
 
 export const spawnCount = (diff: Difficulty) => (diff === 'easy' ? 8 : SPAWNS.length);
 
-/** What a beaten monster leaves behind: a random item the farm already has, rarer ones less often. */
-const LOOT: [ItemId, number][] = [
-  ['carrot', 6],
-  ['wheat', 6],
-  ['berry', 4],
-  ['fish', 4],
-  ['egg', 3],
-  ['wool', 3],
-  ['pumpkin', 2],
-  ['goldfish', 1],
-];
+/**
+ * What a beaten monster leaves behind: building materials for Lord Snorbaard's builds.
+ * Each monster drops its own material, and now and then a shiny pebble instead.
+ */
+const DROPS: Record<Exclude<MobKind, 'christoffel'>, ItemId> = {
+  doringbol: 'prickle',
+  distelspringer: 'fluff',
+  knorstomp: 'bark',
+};
 
-export function rollLoot(rand = Math.random): ItemId {
-  const total = LOOT.reduce((t, [, w]) => t + w, 0);
-  let r = rand() * total;
-  for (const [id, w] of LOOT) {
-    r -= w;
-    if (r < 0) return id;
-  }
-  return 'carrot';
+export const PEBBLE_CHANCE = 0.1;
+
+export function rollLoot(kind: MobKind, rand = Math.random): ItemId {
+  if (kind === 'christoffel') return 'bell';
+  return rand() < PEBBLE_CHANCE ? 'pebble' : DROPS[kind];
 }
 
-/** Christoffel leaves a bigger reward for the whole family. */
-export const BOSS_LOOT = 6;
+/** Christoffel leaves the Golden bell and a pile of everything for the whole family. */
+export const BOSS_LOOT: Partial<Record<ItemId, number>> = { bell: 1, bark: 3, prickle: 3, fluff: 3, pebble: 2 };

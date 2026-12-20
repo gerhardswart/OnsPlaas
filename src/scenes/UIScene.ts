@@ -3,11 +3,12 @@ import { C, hex } from '../art/palette';
 import { button, text, u } from '../ui';
 import { DPR, FONT } from '../config';
 import { store, EMOTES, mapOf } from '../game/store';
-import { FarmState, WATER_MAX, stillNeeds, projectReady, msToDrop, petWait, giftReady, treatLift } from '../game/state';
-import { PROJECTS, ProjectId } from '../game/projects';
+import { FarmState, WATER_MAX, stillNeeds, currentBuild, msToDrop, petWait, giftReady, treatLift } from '../game/state';
+import { PROJECTS } from '../game/projects';
 import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER, TREATS, RECIPES } from '../game/items';
 import { CatId, catDef, MOODS, HAPPY } from '../game/cats';
 import { drawCat, drawMoodFace, drawPaw, drawGift } from '../art/cats';
+import { drawCatLord } from '../art/catBuilds';
 import { CritterSprite } from '../art/characters';
 import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop, drawScythe, drawSword, drawBow } from '../art/icons';
 import { WEAPONS } from '../game/weapons';
@@ -445,7 +446,18 @@ export class UIScene extends Phaser.Scene {
           },
           go: () => this.open('cats'),
         },
-        { label: 'Projects', badge: projReady ? '!' : undefined, icon: (g, x, y, r) => (drawProjectIcon(g, x, y, r), []), go: () => this.openProjects() },
+        {
+          label: 'Lord Snorbaard',
+          badge: projReady ? '!' : undefined,
+          icon: (_g, x, y, r) => {
+            const g = this.add.graphics();
+            drawCatLord(g);
+            const sc = (r * 2.3) / 96;
+            g.setScale(sc).setPosition(x - 48 * sc, y - 46 * sc);
+            return [g];
+          },
+          go: () => this.openProjects(),
+        },
         { label: 'Storehouse', badge: total ? String(total) : undefined, icon: (g, x, y, r) => (drawCrate(g, x, y + u(1), r * 1.3), []), go: () => this.open('store') },
       );
     }
@@ -624,10 +636,8 @@ export class UIScene extends Phaser.Scene {
     this.open('seeds');
   }
 
-  private focusProject: ProjectId | null = null;
-
-  openProjects(focus?: ProjectId) {
-    this.focusProject = focus ?? null;
+  /** Lord Snorbaard's builds. */
+  openProjects() {
     this.open('projects');
   }
 
@@ -649,7 +659,7 @@ export class UIScene extends Phaser.Scene {
 
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
-    const pw = Math.min(W - u(24), u(560));
+    const pw = Math.min(W - u(24), u(kind === 'store' ? 800 : 560));
     const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' || kind === 'projects' || kind === 'cat' ? 560 : kind === 'cats' ? 520 : kind === 'settings' ? 380 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
@@ -826,7 +836,8 @@ export class UIScene extends Phaser.Scene {
         }
         const r = store.pet(id);
         if (!r) return;
-        sfx.wish();
+        if (r.mood >= HAPPY) sfx.purr();
+        else sfx.meow();
         this.cheer(id);
         this.open('cat');
         this.say(r.purrs ? `${def.name} purrs! +${r.purrs} purr` : r.mood > mood ? `${def.name} feels ${MOODS[r.mood]} now` : `${def.name} enjoyed that. A treat would cheer it up more!`);
@@ -868,7 +879,8 @@ export class UIScene extends Phaser.Scene {
         }
         const r = store.feedCat(id, t);
         if (!r) return;
-        sfx.wish();
+        sfx.meow();
+        if (r.fav) sfx.purr();
         this.cheer(id);
         this.open('cat');
         this.say(r.fav ? `${def.name} loves it! ${MOODS[r.mood]} · +${r.purrs} purrs` : `${def.name} feels ${MOODS[r.mood]} · +${r.purrs} purr`);
@@ -886,7 +898,8 @@ export class UIScene extends Phaser.Scene {
 
   private fillStore(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
     const s = store.s;
-    const cols = a.w / DPR < 380 ? 2 : 3;
+    // As many columns as fit, so all the items show at once, also on a phone held sideways
+    const cols = Math.max(2, Math.min(5, Math.floor(a.w / u(150))));
     const cw = a.w / cols;
     const ch = Math.min(u(80), (a.h - u(56)) / Math.ceil(ITEM_IDS.length / cols));
     ITEM_IDS.forEach((id, i) => {
@@ -1023,85 +1036,127 @@ export class UIScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * Lord Snorbaard's builds, done one after another. Finished builds are short rows with a tick,
+   * the one he wants now is a full card with a tile per item to give, and later ones wait their turn.
+   */
   private fillProjects(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
     const s = store.s;
-    // The project someone tapped on the farm goes first
-    const list = [...PROJECTS].sort((x, y) => Number(y.id === this.focusProject) - Number(x.id === this.focusProject));
-    const gap = u(10);
-    const cardH = (a.h - gap * (list.length - 1)) / list.length;
-    list.forEach((def, i) => {
-      const y = a.y + i * (cardH + gap);
-      const st = s.projects[def.id];
-      const done = !!st?.done;
-      const bg = this.add.graphics();
-      bg.fillStyle(done ? 0xe9f5d8 : 0xf4ecd8, 1);
-      bg.fillRoundedRect(a.x, y, a.w, cardH, u(16));
-      c.add(bg);
-      c.add(text(this, a.x + u(14), y + u(20), def.name, 17, hex(C.ink), 700).setOrigin(0, 0.5));
-      // Purrs needed (kept, not spent)
-      const hg = this.add.graphics();
-      drawPaw(hg, a.x + a.w - u(70), y + u(20), u(18));
-      c.add(hg);
-      const heartsOk = s.purrs >= def.purrs;
-      c.add(text(this, a.x + a.w - u(58), y + u(20), `${Math.min(s.purrs, def.purrs)}/${def.purrs}`, 14, heartsOk ? '#2e7d32' : '#8a5a3a', 700).setOrigin(0, 0.5));
-      const story = text(this, a.x + u(14), y + u(44), done ? `Finished! ${def.reward}.` : def.story, 13, hex(0x6b5a45), 600).setOrigin(0, 0.5);
-      story.setWordWrapWidth(a.w - u(28), true).setAlign('left');
-      c.add(story);
-
-      // Progress bar
-      const need = Object.entries(def.need) as [ItemId, number][];
-      const total = need.reduce((t, [, n]) => t + n, 0);
-      const got = need.reduce((t, [id, n]) => t + Math.min(n, st?.got[id] ?? 0), 0);
-      const barY = y + u(70);
-      const bar = this.add.graphics();
-      bar.fillStyle(0xe2d6bd, 1);
-      bar.fillRoundedRect(a.x + u(14), barY, a.w - u(28), u(14), u(7));
-      bar.fillStyle(done ? 0x3f9a4a : C.gold, 1);
-      const pw = (a.w - u(28)) * (done ? 1 : got / total);
-      if (pw > 0) bar.fillRoundedRect(a.x + u(14), barY, Math.max(pw, u(14)), u(14), u(7));
-      c.add(bar);
-      if (done) return;
-
-      // One tile per item: tap it to give what the storehouse has
-      const tiles = need.length;
-      const tw = Math.min(u(84), (a.w - u(20)) / tiles);
-      const th = Math.min(u(92), cardH - u(124));
-      const ty = barY + u(24);
-      need.forEach(([id, n], k) => {
-        const tx = a.x + u(10) + k * tw;
-        const left = stillNeeds(s, def.id, id);
-        const can = left > 0 && s.store[id] > 0;
-        const tile = this.add.graphics();
-        tile.fillStyle(left === 0 ? 0xd6ecc4 : can ? 0xffffff : 0xebe2cd, 1);
-        tile.fillRoundedRect(tx + u(3), ty, tw - u(6), th, u(12));
-        if (can) {
-          tile.lineStyle(u(2.5), 0x3f9a4a, 1);
-          tile.strokeRoundedRect(tx + u(3), ty, tw - u(6), th, u(12));
-        }
-        c.add(tile);
-        c.add(itemIcon(this, id, tx + tw / 2, ty + th * 0.34, Math.min(u(38), th * 0.45)));
-        c.add(text(this, tx + tw / 2, ty + th * 0.7, `${n - left}/${n}`, 13, left === 0 ? '#2e7d32' : hex(C.ink), 700));
-        if (can) c.add(text(this, tx + tw / 2, ty + th * 0.88, 'Give', 11, '#2e7d32', 700));
-        else if (left > 0) c.add(text(this, tx + tw / 2, ty + th * 0.88, `have ${s.store[id]}`, 10, '#8a7a62', 600));
-        const hit = this.add.zone(tx + tw / 2, ty + th / 2, tw - u(6), th).setInteractive({ useHandCursor: can });
-        hit.on('pointerup', () => {
-          if (!can) {
-            sfx.nope();
-            this.say(left === 0 ? 'That part is done!' : `The storehouse has no ${itemName(id, 2)} yet`);
-            return;
-          }
-          const given = store.give(def.id, id);
-          sfx.wish();
-          this.open('projects');
-          if (store.s.projects[def.id]?.done) this.say(`${def.name}: finished! ${def.reward}.`);
-          else if (given) this.say(`Gave ${given} ${itemName(id, given)}`);
-        });
-        c.add(hit);
-      });
-      if (!heartsOk && Object.keys(def.need).every((id) => stillNeeds(s, def.id, id as ItemId) === 0) && !projectReady(s, def.id)) {
-        c.add(text(this, a.x + a.w / 2, y + cardH - u(14), 'Care for the cats to earn more purrs', 12, '#8a5a3a', 700));
+    const cur = currentBuild(s);
+    const small = u(30);
+    const gap = u(6);
+    const curIdx = cur ? PROJECTS.findIndex((p) => p.id === cur) : PROJECTS.length;
+    const others = PROJECTS.length - (cur ? 1 : 0);
+    // On a short screen (a phone on its side) the other builds fold into one line under the card
+    const roomy = !cur || a.h - others * (small + gap) - gap >= u(210);
+    if (!roomy) {
+      const built = PROJECTS.filter((p) => s.projects[p.id]?.done).length;
+      const next = PROJECTS[curIdx + 1];
+      this.buildCard(c, PROJECTS[curIdx], { x: a.x, y: a.y, w: a.w, h: a.h - small - gap });
+      c.add(text(this, a.x + a.w / 2, a.y + a.h - small / 2, `Built ${built} of ${PROJECTS.length}${next ? ` · Next: ${next.name}` : ''}`, 13, hex(0x6b5a45), 700));
+      return;
+    }
+    const cardH = cur ? a.h - others * (small + gap) - gap : 0;
+    let y = a.y;
+    PROJECTS.forEach((def, i) => {
+      if (def.id !== cur) {
+        const done = i < curIdx || !!s.projects[def.id]?.done;
+        const bg = this.add.graphics();
+        bg.fillStyle(done ? 0xe9f5d8 : 0xefe6d2, 1);
+        bg.fillRoundedRect(a.x, y, a.w, small, u(10));
+        c.add(bg);
+        c.add(text(this, a.x + u(12), y + small / 2, `${done ? '✓ ' : ''}${def.name}`, 14, done ? '#2e7d32' : '#9a8a72', 700).setOrigin(0, 0.5));
+        const note = text(this, a.x + a.w - u(10), y + small / 2, done ? 'Built' : 'Later', 12, done ? '#2e7d32' : '#9a8a72', 600).setOrigin(1, 0.5);
+        c.add(note);
+        y += small + gap;
+        return;
       }
+      this.buildCard(c, def, { x: a.x, y, w: a.w, h: cardH });
+      y += cardH + gap;
     });
+    if (!cur) {
+      c.add(text(this, a.x + a.w / 2, y + u(30), 'Everything is built! Lord Snorbaard is very pleased.', 15, '#2e7d32', 700).setWordWrapWidth(a.w, true));
+    }
+  }
+
+  /** The card of the build Lord Snorbaard wants now. */
+  private buildCard(c: Phaser.GameObjects.Container, def: (typeof PROJECTS)[number], r: { x: number; y: number; w: number; h: number }) {
+    const s = store.s;
+    const st = s.projects[def.id];
+    const bg = this.add.graphics();
+    bg.fillStyle(0xfff3c4, 1);
+    bg.fillRoundedRect(r.x, r.y, r.w, r.h, u(16));
+    bg.lineStyle(u(2.5), C.gold, 1);
+    bg.strokeRoundedRect(r.x, r.y, r.w, r.h, u(16));
+    c.add(bg);
+    c.add(text(this, r.x + u(14), r.y + u(20), def.name, 17, hex(C.ink), 700).setOrigin(0, 0.5));
+    // Purrs needed (kept, not spent)
+    const hg = this.add.graphics();
+    drawPaw(hg, r.x + r.w - u(70), r.y + u(20), u(18));
+    c.add(hg);
+    const purrsOk = s.purrs >= def.purrs;
+    c.add(text(this, r.x + r.w - u(58), r.y + u(20), `${Math.min(s.purrs, def.purrs)}/${def.purrs}`, 14, purrsOk ? '#2e7d32' : '#8a5a3a', 700).setOrigin(0, 0.5));
+    const story = text(this, r.x + u(14), r.y + u(36), `“${def.story}”`, 13, hex(0x6b5a45), 600).setOrigin(0, 0);
+    story.setWordWrapWidth(r.w - u(28), true).setAlign('left');
+    c.add(story);
+    const reward = text(this, r.x + u(14), r.y + u(42) + story.height, `Reward: ${def.reward}`, 12, '#2e7d32', 700).setOrigin(0, 0);
+    reward.setWordWrapWidth(r.w - u(28), true).setAlign('left');
+    c.add(reward);
+
+    // Progress bar
+    const need = Object.entries(def.need) as [ItemId, number][];
+    const total = need.reduce((t, [, n]) => t + n, 0);
+    const got = need.reduce((t, [id, n]) => t + Math.min(n, st?.got[id] ?? 0), 0);
+    const barY = reward.y + reward.height + u(10);
+    const bar = this.add.graphics();
+    bar.fillStyle(0xe2d6bd, 1);
+    bar.fillRoundedRect(r.x + u(14), barY, r.w - u(28), u(12), u(6));
+    bar.fillStyle(C.gold, 1);
+    const pw = (r.w - u(28)) * (got / total);
+    if (pw > 0) bar.fillRoundedRect(r.x + u(14), barY, Math.max(pw, u(12)), u(12), u(6));
+    c.add(bar);
+
+    // One tile per item: tap it to give what the storehouse has
+    const foot = purrsOk ? u(6) : u(24);
+    const cols = Math.min(need.length, r.w / DPR < 400 ? 3 : 6);
+    const rows = Math.ceil(need.length / cols);
+    const tw = (r.w - u(20)) / cols;
+    const top = barY + u(20);
+    const th = Math.min(u(92), (r.y + r.h - top - foot) / rows - u(4));
+    need.forEach(([id, n], k) => {
+      const tx = r.x + u(10) + (k % cols) * tw;
+      const ty = top + Math.floor(k / cols) * (th + u(4));
+      const left = stillNeeds(s, def.id, id);
+      const can = left > 0 && s.store[id] > 0;
+      const tile = this.add.graphics();
+      tile.fillStyle(left === 0 ? 0xd6ecc4 : can ? 0xffffff : 0xebe2cd, 1);
+      tile.fillRoundedRect(tx + u(3), ty, tw - u(6), th, u(12));
+      if (can) {
+        tile.lineStyle(u(2.5), 0x3f9a4a, 1);
+        tile.strokeRoundedRect(tx + u(3), ty, tw - u(6), th, u(12));
+      }
+      c.add(tile);
+      c.add(itemIcon(this, id, tx + tw / 2, ty + th * 0.34, Math.min(u(38), th * 0.45)));
+      c.add(text(this, tx + tw / 2, ty + th * 0.7, `${n - left}/${n}`, 13, left === 0 ? '#2e7d32' : hex(C.ink), 700));
+      if (can) c.add(text(this, tx + tw / 2, ty + th * 0.88, 'Give', 11, '#2e7d32', 700));
+      else if (left > 0) c.add(text(this, tx + tw / 2, ty + th * 0.88, `have ${s.store[id]}`, 10, '#8a7a62', 600));
+      const hit = this.add.zone(tx + tw / 2, ty + th / 2, tw - u(6), th).setInteractive({ useHandCursor: can });
+      hit.on('pointerup', () => {
+        if (!can) {
+          sfx.nope();
+          this.say(left === 0 ? 'That part is done!' : whereFrom(id));
+          return;
+        }
+        const given = store.give(def.id, id);
+        if (store.s.projects[def.id]?.done) sfx.fanfare();
+        else sfx.wish();
+        this.open('projects');
+        if (store.s.projects[def.id]?.done) this.say(`${def.name}: finished! ${def.reward}.`);
+        else if (given) this.say(`Gave ${given} ${itemName(id, given)}`);
+      });
+      c.add(hit);
+    });
+    if (!purrsOk) c.add(text(this, r.x + r.w / 2, r.y + r.h - u(14), 'Pet the cats and give them treats to earn purrs', 12, '#8a5a3a', 700));
   }
 
   /** A short message across the top of the screen. */
@@ -1127,7 +1182,7 @@ export class UIScene extends Phaser.Scene {
 
 function titleFor(k: PanelKind) {
   if (k === 'family') return store.code ? `Family farm · ${store.code}` : 'Family';
-  if (k === 'projects') return 'Family projects';
+  if (k === 'projects') return "Lord Snorbaard's builds";
   if (k === 'settings') return 'Settings';
   if (k === 'cats') return 'The farm cats';
   return k === 'store' ? 'Family storehouse' : 'Choose seeds';
@@ -1169,27 +1224,34 @@ function hintFor(s: FarmState) {
   if (thirsty) return 'Walk over the crops with a drop to water them';
   if (plots.some((p) => !p.crop) && plots.filter((p) => p.crop).length < 6)
     return store.tool === 'seeds' ? 'Walk over empty soil to plant seeds' : 'Tap the seed bag to hold it, then walk over empty soil';
-  if (canGiveAny(s)) return 'A family project can use what is in the storehouse';
+  if (canGiveAny(s)) return 'Lord Snorbaard can use what is in the storehouse: tap him';
+  const cur = currentBuild(s);
+  const def = cur && PROJECTS.find((p) => p.id === cur);
+  const miss = def && (Object.keys(def.need) as ItemId[]).find((id) => stillNeeds(s, def.id, id) > 0 && s.store[id] <= 0);
+  if (miss && Math.floor(Date.now() / 20000) % 2 === 0) return `For Lord Snorbaard: ${whereFrom(miss)}`;
   const tips = ['Crops are growing. Try fishing at the pond!', 'Bake cat treats in the kitchen', 'Pet the cats: tap a cat', 'Ring the bell for Crop Swap', 'The barn animals need rounding up'];
   return tips[Math.floor(Date.now() / 20000) % tips.length];
 }
 
-/** Can anything in the storehouse go to an unfinished project? */
+/** Can anything in the storehouse go to the build Lord Snorbaard wants now? */
 function canGiveAny(s: FarmState) {
-  return PROJECTS.some((p) => !s.projects[p.id]?.done && Object.keys(p.need).some((id) => stillNeeds(s, p.id, id as ItemId) > 0 && s.store[id as ItemId] > 0));
+  const cur = currentBuild(s);
+  const def = cur && PROJECTS.find((p) => p.id === cur);
+  return !!def && Object.keys(def.need).some((id) => stillNeeds(s, def.id, id as ItemId) > 0 && s.store[id as ItemId] > 0);
 }
 
-/** A little hammer over a progress bar, for the Projects button. */
-function drawProjectIcon(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number) {
-  const s = r / 34;
-  g.fillStyle(0xe2d6bd, 1);
-  g.fillRoundedRect(x - 20 * s, y + 8 * s, 40 * s, 9 * s, 4.5 * s);
-  g.fillStyle(C.gold, 1);
-  g.fillRoundedRect(x - 20 * s, y + 8 * s, 26 * s, 9 * s, 4.5 * s);
-  g.fillStyle(C.trunk, 1);
-  g.fillRoundedRect(x - 3 * s, y - 16 * s, 6 * s, 22 * s, 2 * s);
-  g.fillStyle(0x8f9aa3, 1);
-  g.fillRoundedRect(x - 12 * s, y - 20 * s, 24 * s, 9 * s, 2 * s);
+/** Where to find an item the storehouse has none of. */
+function whereFrom(id: ItemId) {
+  if (id === 'bark') return 'Bark comes from Knorstomp in Die Bos';
+  if (id === 'prickle') return 'Prickles come from Doringbol in Die Bos';
+  if (id === 'fluff') return 'Thistle fluff comes from Distelspringer in Die Bos';
+  if (id === 'pebble') return 'Shiny pebbles: monsters drop them now and then, and happy cats bring some';
+  if (id === 'bell') return 'Beat Christoffel in Die Grot for the Golden bell';
+  if (id === 'wool' || id === 'egg') return `Round up the animals at the barn for ${itemName(id, 2)}`;
+  if (id === 'fish' || id === 'goldfish') return 'Catch fish at the pond';
+  const r = RECIPES.find((x) => x.treat === id);
+  if (r) return `Bake ${r.name.toLowerCase()} in the kitchen`;
+  return `The storehouse has no ${itemName(id, 2)} yet`;
 }
 
 /** A little cog, for the Settings row. */

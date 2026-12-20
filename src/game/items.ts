@@ -2,12 +2,16 @@
 export type CropKind = 'carrot' | 'wheat' | 'berry' | 'pumpkin';
 /** Cat treats, baked in the farmhouse kitchen. */
 export type TreatKind = 'biscuit' | 'crunchy' | 'tart' | 'puree' | 'custard' | 'fishcake';
-export type ItemId = CropKind | 'fish' | 'goldfish' | 'egg' | 'wool' | TreatKind;
+/** Building materials, dropped by the monsters of Die Bos. */
+export type MaterialKind = 'bark' | 'prickle' | 'fluff' | 'pebble' | 'bell';
+export type ItemId = CropKind | 'fish' | 'goldfish' | 'egg' | 'wool' | TreatKind | MaterialKind;
 
 export const TREATS: TreatKind[] = ['biscuit', 'crunchy', 'tart', 'puree', 'custard', 'fishcake'];
 export const isTreat = (id: string): id is TreatKind => (TREATS as string[]).includes(id);
 
-export const ITEM_IDS: ItemId[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'fish', 'goldfish', 'egg', 'wool', ...TREATS];
+export const MATERIALS: MaterialKind[] = ['bark', 'prickle', 'fluff', 'pebble', 'bell'];
+
+export const ITEM_IDS: ItemId[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'fish', 'goldfish', 'egg', 'wool', ...TREATS, ...MATERIALS];
 
 /** The old kitchen meals, and the treat each one turns into in an older save. */
 export const OLD_MEALS: Record<string, TreatKind> = { bread: 'biscuit', stew: 'crunchy', soup: 'puree', pie: 'tart' };
@@ -27,6 +31,11 @@ export const ITEM_NAMES: Record<ItemId, { one: string; many: string }> = {
   puree: { one: 'pumpkin purée', many: 'pumpkin purées' },
   custard: { one: 'egg custard', many: 'egg custards' },
   fishcake: { one: 'golden fish cake', many: 'golden fish cakes' },
+  bark: { one: 'piece of bark', many: 'pieces of bark' },
+  prickle: { one: 'prickle', many: 'prickles' },
+  fluff: { one: 'tuft of thistle fluff', many: 'tufts of thistle fluff' },
+  pebble: { one: 'shiny pebble', many: 'shiny pebbles' },
+  bell: { one: 'Golden bell', many: 'Golden bells' },
 };
 
 export const itemName = (id: ItemId, n: number) => (n === 1 ? ITEM_NAMES[id].one : ITEM_NAMES[id].many);

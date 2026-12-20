@@ -35,7 +35,12 @@ export type PropKind =
   | 'campfire'
   | 'stump'
   | 'cave'
-  | 'dummy';
+  | 'dummy'
+  | 'catlord'
+  | 'scratchpost'
+  | 'cushions'
+  | 'fountain'
+  | 'palace';
 
 export interface Prop {
   kind: PropKind;
@@ -48,19 +53,29 @@ export interface Prop {
   label: string;
   /** Short line shown when a player taps it in the preview. */
   note: string;
+  /** A build that only stands on the farm once the family has finished it. */
+  needs?: keyof Unlocks;
 }
 
 export const PROPS: Prop[] = [
   { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Kitchen: bake cat treats', note: 'Bake cat treats in Kitchen Rush.' },
   { kind: 'shed', x: 3, y: 2, w: 2, h: 2, label: 'Seed shed', note: 'Pick which seeds to plant.' },
-  { kind: 'board', x: 10, y: 2, w: 1, h: 1, label: 'Cat board', note: 'See how the farm cats feel.' },
+  { kind: 'catlord', x: 10, y: 1, w: 2, h: 2, label: 'Lord Snorbaard', note: 'The Cat Lord. Tap to see what he wants built.' },
   { kind: 'barn', x: 3, y: 14, w: 4, h: 3, label: 'Barn: Animal Round-up', note: 'Round up the runaway animals.' },
   { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse: project', note: 'A family project will repair this.' },
   { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Crop Swap', note: 'Ring the bell for Crop Swap.' },
   { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
   { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Die Bos', note: 'Follow the path left into the woods.' },
+  // Lord Snorbaard's builds: they appear when the family finishes them
+  { kind: 'scratchpost', x: 15, y: 9, w: 1, h: 1, label: 'Scratching post', note: 'The cats love to scratch here.', needs: 'post' },
+  { kind: 'cushions', x: 21, y: 10, w: 2, h: 1, label: 'Cushion pile', note: 'Soft cushions for the cats.', needs: 'cushions' },
+  { kind: 'fountain', x: 18, y: 9, w: 2, h: 2, label: 'Fish fountain', note: 'Hertog likes to sit by it.', needs: 'fountain' },
+  { kind: 'palace', x: 21, y: 7, w: 3, h: 2, label: "Lord Snorbaard's palace", note: 'A palace fit for a Cat Lord.', needs: 'palace' },
 ];
+
+/** The props standing on the farm now (builds only once they are finished). */
+export const propsFor = (open: Unlocks) => PROPS.filter((p) => !p.needs || open[p.needs]);
 
 /** The row of the path that leads off the left of the farm into the woods. */
 export const GATE_ROW = 12;
@@ -88,7 +103,14 @@ export { hash };
 export interface Unlocks {
   bridge: boolean;
   greenhouse: boolean;
+  post?: boolean;
+  cushions?: boolean;
+  fountain?: boolean;
+  palace?: boolean;
 }
+
+/** A short text that changes whenever a part of the farm opens up or a build appears. */
+export const unlockSig = (o: Unlocks) => ['bridge', 'greenhouse', 'post', 'cushions', 'fountain', 'palace'].map((k) => (o[k as keyof Unlocks] ? 1 : 0)).join('');
 
 export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }): Ground[][] {
   const g: Ground[][] = [];
@@ -121,7 +143,7 @@ export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }
   fill(POND.x, POND.y, POND.w, POND.h, 'w');
   fill(PEN.x, PEN.y, PEN.w, PEN.h, 'N');
 
-  for (const p of PROPS) {
+  for (const p of propsFor(open)) {
     if (p.kind === 'sign') continue;
     fill(p.x, p.y, p.w, p.h, '#');
   }

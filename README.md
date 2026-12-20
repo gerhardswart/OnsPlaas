@@ -17,6 +17,14 @@ now bakes six cat treats instead of meals). Caring for the cats earns **purrs**,
 family projects, and a happy cat now and then leaves a gift by its spot. Villager wishes are gone. A sad cat never
 leaves: it sits under a little cloud until someone cheers it up. The full plan is in the doc "Cat happiness design plan".
 
+**Lord Snorbaard, the Cat Lord**, sits on his velvet cushion where the Wish board stood. Tap him for his builds,
+done one after another: the Scratching post (cats stay happy longer), the Cushion pile (Skaduwee the shy cat moves in),
+Fix the bridge (the river meadow), the Sunny greenhouse (faster crops), the Fish fountain (Hertog the proud cat moves in)
+and finally his palace (a party where every cat purrs, and all cats stay happy much longer). Builds need materials
+from Die Bos: Doringbol drops prickles, Distelspringer thistle fluff, Knorstomp bark, any monster now and then a shiny
+pebble, and Christoffel the Golden bell. Each build also needs enough purrs (kept, not spent). Finished builds stand
+on the farm. Family projects are gone; a bridge or greenhouse a family already finished stays finished.
+
 **Phase 4: playing together live.** When family members are online at the same time,
 every mini game has a **Play together** button. Everyone else on the farm sees an invite
 with a **Join** button, and the one who started presses Start:
@@ -45,7 +53,7 @@ your farmer attacks by themselves when something is in reach (the sword is stron
 weak and slow but reaches far). Practise on the dummy in Die Kamp; the family sees your swings and
 arrows. Monsters (Doringbol, Distelspringer and Knorstomp) chase you when you come near; a bump costs a
 heart, hearts come back slowly or all at once by the campfire, and with no hearts left you faint and wake
-up at the campfire, keeping everything. Beaten monsters drop a random item into the storehouse. Beat them
+up at the campfire, keeping everything. Beaten monsters drop building materials for Lord Snorbaard into the storehouse. Beat them
 all and Christoffel wakes up in Die Grot; beat him and everyone goes home while the woods reset. On a family
 farm the whole family fights the same monsters: hits add up, a beaten monster is gone for everyone and
 its loot lands once, and Christoffel's defeat sends everyone in the woods home together. The woods have their own calm
