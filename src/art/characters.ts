@@ -8,7 +8,7 @@ import { Baked, resFor } from './bake';
  * at (48, 88). Callers scale the Graphics to the size they need.
  */
 
-export type CritterKind = 'bunny' | 'fox' | 'hedgehog' | 'frog';
+export type CritterKind = 'bunny' | 'fox' | 'hedgehog' | 'frog' | 'cat';
 export type Dir = 'down' | 'up' | 'side';
 
 export interface Critter {
@@ -25,6 +25,8 @@ export const CRITTERS: Critter[] = [
   { kind: 'fox', name: 'Fox', body: 0xe98a3f, belly: 0xfff4e4, dark: 0xb85f22, accent: 0x3a2a1a },
   { kind: 'hedgehog', name: 'Hedgehog', body: 0xe0bd92, belly: 0xf6e3c8, dark: 0x6b4a2f, accent: 0x5b3d27 },
   { kind: 'frog', name: 'Frog', body: 0x7cc35a, belly: 0xeaf7cf, dark: 0x4f8f37, accent: 0xeaf7cf },
+  // New farmers go at the end: saved looks and other players refer to a farmer by its index.
+  { kind: 'cat', name: 'Cat', body: 0xf2a04e, belly: 0xfff1dc, dark: 0xc96f28, accent: 0xf4a9bb },
 ];
 
 /** Scarf colours (red, blue, yellow, purple, teal, pink, orange). Each player picks one so everyone can spot themselves on a shared farm. */
@@ -46,6 +48,21 @@ function spikes(g: G, cx: number, cy: number, rOut: number, rIn: number, n: numb
   }
   pts.push({ x: cx, y: cy });
   g.fillPoints(pts as Phaser.Math.Vector2[], true);
+}
+
+/** A thick curved cat tail along a cubic curve [x0, y0, cx1, cy1, cx2, cy2, x1, y1], with a dark tip. */
+function catTail(g: G, c: Critter, p: number[]) {
+  const curve = new Phaser.Curves.CubicBezier(
+    new Phaser.Math.Vector2(p[0], p[1]),
+    new Phaser.Math.Vector2(p[2], p[3]),
+    new Phaser.Math.Vector2(p[4], p[5]),
+    new Phaser.Math.Vector2(p[6], p[7]),
+  );
+  const pts = curve.getPoints(16);
+  g.fillStyle(c.body, 1);
+  pts.forEach((q) => g.fillCircle(q.x, q.y, 5));
+  g.fillStyle(c.dark, 1);
+  g.fillCircle(p[6], p[7], 5.5);
 }
 
 /**
@@ -86,6 +103,13 @@ export function drawCritter(g: G, c: Critter, scarf: number, dir: Dir, frame: nu
     }
   }
 
+  // Ginger cat tail curls up behind the body (it shows on the other side from behind)
+  if (c.kind === 'cat') {
+    if (back) catTail(g, c, [54, 84, 86, 86, 92, 56, 80, 44]);
+    else if (side) catTail(g, c, [32, 76, 8, 78, 6, 48, 18, 38]);
+    else catTail(g, c, [62, 80, 88, 82, 92, 54, 80, 44]);
+  }
+
   // Hedgehog spikes behind head and body
   if (c.kind === 'hedgehog') {
     g.fillStyle(c.dark, 1);
@@ -100,6 +124,21 @@ export function drawCritter(g: G, c: Critter, scarf: number, dir: Dir, frame: nu
     g.fillStyle(c.belly, 1);
     if (side) g.fillEllipse(56, 70, 18, 24);
     else g.fillEllipse(48, 72, 26, 24);
+  }
+
+  // Ginger cat stripes on the body
+  if (c.kind === 'cat') {
+    g.fillStyle(c.dark, 1);
+    if (back) {
+      for (const y of [64, 72, 80]) g.fillRoundedRect(36, y - 2, 24, 4, 2);
+    } else if (side) {
+      for (const y of [62, 70, 78]) g.fillRoundedRect(30, y - 2, 14, 4, 2);
+    } else {
+      for (const y of [64, 74]) {
+        g.fillRoundedRect(27, y - 2, 9, 4, 2);
+        g.fillRoundedRect(60, y - 2, 9, 4, 2);
+      }
+    }
   }
 
   // Scarf
@@ -138,10 +177,35 @@ export function drawCritter(g: G, c: Critter, scarf: number, dir: Dir, frame: nu
     }
   }
 
+  if (c.kind === 'cat') {
+    g.fillStyle(c.body, 1);
+    if (side) {
+      g.fillTriangle(36, 28, 42, 6, 56, 24);
+      if (!back) {
+        g.fillStyle(c.accent, 1);
+        g.fillTriangle(40, 23, 42, 12, 50, 21);
+      }
+    } else {
+      g.fillTriangle(29, 32, 32, 13, 46, 24);
+      g.fillTriangle(67, 32, 64, 13, 50, 24);
+      if (!back) {
+        g.fillStyle(c.accent, 1);
+        g.fillTriangle(33, 27, 34, 18, 41, 24);
+        g.fillTriangle(63, 27, 62, 18, 55, 24);
+      }
+    }
+  }
+
   // Head
   const hx = side ? 50 : 48;
   g.fillStyle(c.body, 1);
   g.fillCircle(hx, 38, 19);
+
+  // Ginger cat stripes on the forehead
+  if (c.kind === 'cat') {
+    g.fillStyle(c.dark, 1);
+    for (const dx of [-6, 0, 6]) g.fillRoundedRect(hx + dx - 1.5, back ? 30 : 21, 3, 8, 1.5);
+  }
 
   // Frog eye bumps
   if (c.kind === 'frog') {
@@ -158,9 +222,14 @@ export function drawCritter(g: G, c: Critter, scarf: number, dir: Dir, frame: nu
   // Face
   const eye = C.ink;
   if (side) {
-    if (c.kind === 'fox' || c.kind === 'hedgehog') {
-      g.fillStyle(c.kind === 'fox' ? c.belly : 0xf0dcc0, 1);
-      g.fillEllipse(62, 44, 18, 13);
+    if (c.kind === 'fox' || c.kind === 'hedgehog' || c.kind === 'cat') {
+      g.fillStyle(c.kind === 'hedgehog' ? 0xf0dcc0 : c.belly, 1);
+      g.fillEllipse(62, 44, c.kind === 'cat' ? 14 : 18, c.kind === 'cat' ? 11 : 13);
+    }
+    if (c.kind === 'cat') {
+      g.lineStyle(1.5, c.dark, 1);
+      g.lineBetween(62, 46, 74, 44);
+      g.lineBetween(62, 48, 74, 50);
     }
     if (c.kind === 'frog') {
       g.fillStyle(C.white, 1);
@@ -174,17 +243,24 @@ export function drawCritter(g: G, c: Critter, scarf: number, dir: Dir, frame: nu
     } else {
       g.fillStyle(eye, 1);
       g.fillCircle(58, 36, 3);
-      g.fillStyle(c.kind === 'bunny' ? 0xe5899e : eye, 1);
-      g.fillCircle(69, 42, 2.6);
+      g.fillStyle(c.kind === 'bunny' || c.kind === 'cat' ? 0xe5899e : eye, 1);
+      g.fillCircle(c.kind === 'cat' ? 67 : 69, 42, 2.6);
     }
     g.fillStyle(0xf07882, 0.45);
     g.fillCircle(54, 45, 4);
     return;
   }
 
-  if (c.kind === 'fox' || c.kind === 'hedgehog') {
-    g.fillStyle(c.kind === 'fox' ? c.belly : 0xf0dcc0, 1);
-    g.fillEllipse(48, 46, 22, 14);
+  if (c.kind === 'fox' || c.kind === 'hedgehog' || c.kind === 'cat') {
+    g.fillStyle(c.kind === 'hedgehog' ? 0xf0dcc0 : c.belly, 1);
+    g.fillEllipse(48, 46, c.kind === 'cat' ? 18 : 22, c.kind === 'cat' ? 12 : 14);
+  }
+  if (c.kind === 'cat') {
+    g.lineStyle(1.5, c.dark, 1);
+    g.lineBetween(40, 45, 28, 43);
+    g.lineBetween(40, 47, 28, 49);
+    g.lineBetween(56, 45, 68, 43);
+    g.lineBetween(56, 47, 68, 49);
   }
   if (c.kind === 'frog') {
     g.fillStyle(C.white, 1);
@@ -201,8 +277,8 @@ export function drawCritter(g: G, c: Critter, scarf: number, dir: Dir, frame: nu
     g.fillStyle(eye, 1);
     g.fillCircle(41, 37, 3);
     g.fillCircle(55, 37, 3);
-    g.fillStyle(c.kind === 'bunny' ? 0xe5899e : eye, 1);
-    g.fillCircle(48, 43, c.kind === 'bunny' ? 2.6 : 3);
+    g.fillStyle(c.kind === 'bunny' || c.kind === 'cat' ? 0xe5899e : eye, 1);
+    g.fillCircle(48, 43, c.kind === 'bunny' || c.kind === 'cat' ? 2.6 : 3);
   }
   g.fillStyle(0xf07882, 0.45);
   g.fillCircle(36, 44, 4);
