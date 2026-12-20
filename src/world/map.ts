@@ -36,7 +36,6 @@ export interface Exit {
 export type PropKind =
   | 'house'
   | 'shed'
-  | 'barn'
   | 'greenhouse'
   | 'board'
   | 'bell'
@@ -76,7 +75,6 @@ export const PROPS: Prop[] = [
   { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Kitchen: bake cat treats', note: 'Bake cat treats in Kitchen Rush.' },
   { kind: 'shed', x: 3, y: 2, w: 2, h: 2, label: 'Seed shed', note: 'Pick which seeds to plant.' },
   { kind: 'catlord', x: 10, y: 1, w: 2, h: 2, label: 'Lord Snorbaard', note: 'The Cat Lord. Tap to see what he wants built.' },
-  { kind: 'barn', x: 3, y: 14, w: 4, h: 3, label: 'Barn: Animal Round-up', note: 'Round up the runaway animals.' },
   { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse: project', note: 'A family project will repair this.' },
   { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Crop Swap', note: 'Ring the bell for Crop Swap.' },
   { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
@@ -125,7 +123,7 @@ export function arriveAt(map: MapId, from: MapId) {
 
 /** Where the pond is, for drawing it as one rounded shape. */
 export const POND = { x: 19, y: 14, w: 5, h: 4 };
-/** The animal pen. */
+/** The animal pen. Tap it to start Animal Round-up. */
 export const PEN = { x: 7, y: 14, w: 5, h: 4 };
 /** The first field. */
 export const FIELD = { x: 3, y: 6, w: 8, h: 5 };

@@ -24,8 +24,6 @@ export const C = {
   roofDark: 0xa8432f,
   wall: 0xf3ddb0,
   wallShade: 0xe2c690,
-  barn: 0xc4473a,
-  barnTrim: 0xfff3e0,
   window: 0x8fd3f0,
   glass: 0xcfeef7,
   treeDark: 0x3d8a3c,
