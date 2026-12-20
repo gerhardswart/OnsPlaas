@@ -25,6 +25,13 @@ from Die Bos: Doringbol drops prickles, Distelspringer thistle fluff, Knorstomp 
 pebble, and Christoffel the Golden bell. Each build also needs enough purrs (kept, not spent). Finished builds stand
 on the farm. Family projects are gone; a bridge or greenhouse a family already finished stays finished.
 
+**New: Die Paleis, the palace grounds.** Lord Snorbaard's palace is now its own map. Follow the path up past
+his cushion, off the top of the farm, to walk there; follow the red carpet down off the bottom to go home.
+The grounds have a stone courtyard with two golden cat statues, hedges, flower beds and two lily pools. Until the
+family finishes the palace build, a building site stands there (tap it to see the build); once it is done, the pink
+palace with its towers, flags and party bunting stands in its place. The palace grounds are peaceful: no monsters,
+and your farm tools stay with you. The signposts show who in the family is on the other maps.
+
 The farm song now has a **cat tune**: a playful, tiptoeing part with soft "mews" on the flute, after the quiet middle part.
 To **start the farm over**, open Menu → Settings → Progress → **Reset** and type the farm code (on a farm played on
 this device only, type RESET). This resets the whole shared farm for everyone in the family.

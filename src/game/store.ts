@@ -46,7 +46,7 @@ export type ActResult = { ok: boolean; msg: string; kind?: 'plant' | 'water' | '
 
 type Op = (s: FarmState, now: number) => unknown;
 /** Which map a family member is on (older copies of the game leave it out: the farm). */
-export const mapOf = (m: Member): MapId => (m.pos?.m === 'woods' ? 'woods' : 'farm');
+export const mapOf = (m: Member): MapId => (m.pos?.m === 'woods' || m.pos?.m === 'palace' ? m.pos.m : 'farm');
 
 export type Tool = 'seeds' | 'can' | 'scythe' | WeaponKind | null;
 
@@ -202,9 +202,9 @@ class Store extends Phaser.Events.EventEmitter {
     const r: { x: number; y: number; t?: string; m?: MapId; a?: string; h?: number } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
     if (r && held) r.t = held;
     // The latest attack goes along too, so the family sees the swing or the arrow
-    if (r && this.atk && this.map !== 'farm') r.a = this.atk;
+    if (r && this.atk && this.map === 'woods') r.a = this.atk;
     // Health too, so the family can see who needs help
-    if (r && this.map !== 'farm') r.h = this.health;
+    if (r && this.map === 'woods') r.h = this.health;
     // Which map they are on; left out on the farm, so older copies of the game still understand it
     if (r && this.map !== 'farm') r.m = this.map;
     const same = r && this.lastPos ? r.x === this.lastPos.x && r.y === this.lastPos.y && r.t === this.lastPos.t && r.m === this.lastPos.m && r.a === this.lastPos.a && r.h === this.lastPos.h : r === this.lastPos;
@@ -258,11 +258,12 @@ class Store extends Phaser.Events.EventEmitter {
 
   setMap(map: MapId) {
     if (this.map === map) return;
-    if (map !== 'farm') {
+    // Weapons are only for the woods; the palace is peaceful, so farm tools are simply carried along
+    if (map === 'woods') {
       this.farmTool = this.tool;
       this.tool = this.weapon;
       this.health = this.maxHealth;
-    } else {
+    } else if (this.map === 'woods') {
       if (isWeapon(this.tool)) this.weapon = this.tool;
       this.tool = this.farmTool;
     }
