@@ -49,7 +49,7 @@ export interface Me {
 
 /**
  * The connection to one family farm in Firebase Realtime Database:
- *   farms/{code}/farm      the shared farm (plots, storehouse, wishes, hearts)
+ *   farms/{code}/farm      the shared farm (plots, storehouse, cats, purrs)
  *   farms/{code}/feed      noticeboard lines
  *   farms/{code}/members   who plays here, and who is on the farm right now
  */

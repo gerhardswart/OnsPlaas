@@ -5,7 +5,12 @@ import { CROP_DEFS, CropKind, ItemId, itemName, SEED_ORDER, ITEM_NAMES } from '.
 import {
   addItemOn,
   FarmState,
-  fillWishOn,
+  petOn,
+  feedOn,
+  pickGiftOn,
+  giftReady,
+  moodOf,
+  catsHere,
   freshFarm,
   growAll,
   harvestOn,
@@ -25,7 +30,8 @@ import {
 import { PROJECTS, ProjectId, projectDef } from './projects';
 import { Recipe } from './items';
 import { STORAGE } from '../config';
-import { VILLAGERS } from './villagers';
+import { CatId, catDef, MOODS } from './cats';
+import type { TreatKind } from './items';
 import { Remote, FeedItem, Member, Me } from '../net/remote';
 import { LiveGame, LiveState, parseLive } from '../net/live';
 import { settings } from '../settings';
@@ -477,6 +483,20 @@ class Store extends Phaser.Events.EventEmitter {
   /** Call regularly: moves crops on by the clock (on this device's copy). */
   tick() {
     if (growAll(this.s, this.now())) this.changed();
+    // Cats' moods drop and gifts appear by the clock: redraw when that happens
+    const sig = this.catSig();
+    if (sig !== this.lastCatSig) {
+      this.lastCatSig = sig;
+      this.emit('change', this.s);
+    }
+  }
+
+  private lastCatSig = '';
+  private catSig() {
+    const now = this.now();
+    return this.cats()
+      .map((id) => `${this.mood(id)}${giftReady(this.s, id, now) ? 'g' : ''}`)
+      .join(',');
   }
 
   /** A field plot the family can reach (meadow plots only once the bridge is fixed). */
@@ -624,25 +644,57 @@ class Store extends Phaser.Events.EventEmitter {
     if (id === 'goldfish') this.remote?.post('caught a golden fish!');
   }
 
-  /** Give a villager what they asked for. Returns their thank-you line, or null if not enough yet. */
-  fillWish(id: string): { hearts: number; thanks: string } | null {
-    const w = this.s.wishes.find((x) => x.id === id);
-    if (!w) return null;
-    let filled = false;
-    const v = VILLAGERS[w.villager];
-    this.applyAndCelebrate(
-      (s, now) => {
-        const r = fillWishOn(s, id, now);
-        if (s === this.s) filled = !!r;
-      },
-      () => filled && this.remote?.post(`filled ${v.name}'s wish (+${w.hearts} ♥)`),
-    );
-    if (!filled) return null;
-    return { hearts: w.hearts, thanks: v.thanks };
+  /** Who this player is, for remembering who petted a cat: the family id online, or "me". */
+  playerKey() {
+    return this.remote?.uid ?? 'me';
   }
 
-  anyWishReady() {
-    return this.s.wishes.some((w) => Object.entries(w.need).every(([k, n]) => this.s.store[k as ItemId] >= (n ?? 0)));
+  /** Pet a cat. Returns what happened, or null when this farmer petted it a moment ago. */
+  pet(id: CatId) {
+    const who = this.playerKey();
+    let r: ReturnType<typeof petOn> = null;
+    this.apply((s, now) => {
+      const res = petOn(s, id, who, now);
+      if (s === this.s) r = res;
+    });
+    return r as ReturnType<typeof petOn>;
+  }
+
+  /** Give a cat a treat from the storehouse. */
+  feedCat(id: CatId, treat: TreatKind) {
+    let r: ReturnType<typeof feedOn> = null;
+    this.apply((s, now) => {
+      const res = feedOn(s, id, treat, now);
+      if (s === this.s) r = res;
+    });
+    const res = r as ReturnType<typeof feedOn>;
+    if (res) this.remote?.post(`gave ${catDef(id)!.name} ${res.fav ? 'its favourite, ' : 'a '}${itemName(treat, 1)} (${MOODS[res.mood]})`);
+    return res;
+  }
+
+  /** Pick up the gift a happy cat left. */
+  pickGift(id: CatId) {
+    let g: ReturnType<typeof pickGiftOn> = null;
+    this.apply((s, now) => {
+      const res = pickGiftOn(s, id, now);
+      if (s === this.s) g = res;
+    });
+    const res = g as ReturnType<typeof pickGiftOn>;
+    if (res) this.remote?.post(`found a gift from ${catDef(id)!.name}: ${res.n} ${itemName(res.item, res.n)}`);
+    return res;
+  }
+
+  mood(id: CatId) {
+    return moodOf(this.s, id, this.now());
+  }
+
+  cats() {
+    return catsHere(this.s);
+  }
+
+  /** Is any cat Sulky or Meh, so it needs the family? */
+  anyCatSad() {
+    return this.cats().some((id) => this.mood(id) <= 1);
   }
 
   /** Harvests are gathered into one noticeboard line, sent after a short pause. */

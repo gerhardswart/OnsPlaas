@@ -12,8 +12,8 @@ export interface ProjectDef {
   /** Who asks for it, and why: one short line. */
   story: string;
   need: Partial<Record<ItemId, number>>;
-  /** Villager friendship needed before it can be finished (hearts are kept, not spent). */
-  hearts: number;
+  /** Purrs the family needs before it can be finished (purrs are kept, not spent). */
+  purrs: number;
   /** What finishing it does, in a few words. */
   reward: string;
   /** The noticeboard line when the family finishes it (after the player's name). */
@@ -24,18 +24,18 @@ export const PROJECTS: ProjectDef[] = [
   {
     id: 'bridge',
     name: 'Fix the bridge',
-    story: 'Oom Koos will fix the old bridge if the family feeds his helpers.',
-    need: { carrot: 10, wheat: 10, bread: 2, stew: 2 },
-    hearts: 3,
+    story: 'The cats want to explore the meadow. Fix the old bridge for them.',
+    need: { carrot: 10, wheat: 10, biscuit: 2, crunchy: 2 },
+    purrs: 3,
     reward: 'Opens the river meadow, with 12 more field plots',
     doneLine: 'finished the bridge with the family! The river meadow is open.',
   },
   {
     id: 'greenhouse',
     name: 'Repair the greenhouse',
-    story: 'Tannie Sannie knows how to fix the glass, and she loves a treat.',
-    need: { egg: 8, wool: 4, fish: 4, pie: 2, soup: 2 },
-    hearts: 8,
+    story: 'A warm greenhouse: faster crops, and a sunny nap spot for the cats.',
+    need: { egg: 8, wool: 4, fish: 4, tart: 2, puree: 2 },
+    purrs: 8,
     reward: 'Seedlings start in the greenhouse, so every crop grows faster',
     doneLine: 'finished the greenhouse with the family! Every crop grows faster now.',
   },

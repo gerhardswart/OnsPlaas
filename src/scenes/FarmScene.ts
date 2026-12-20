@@ -22,6 +22,9 @@ import type { UIScene } from './UIScene';
 import type { Member } from '../net/remote';
 import { CROP_DEFS, CropKind } from '../game/items';
 import { Baked, baked, resFor } from '../art/bake';
+import { FarmCats } from './farmCats';
+import { catDef, CatId } from '../game/cats';
+import { itemName as nameOf } from '../game/items';
 
 /** A family member seen walking on this farm. */
 interface Other {
@@ -102,7 +105,7 @@ interface PlotView {
   sig: string;
 }
 
-/** The shared farm: walk, plant, water, harvest, fish and visit the Wish board. */
+/** The shared farm: walk, plant, water, harvest, fish and look after the cats. */
 export class FarmScene extends Phaser.Scene {
   private stepT = 0;
   private myBubble: Phaser.GameObjects.Container | null = null;
@@ -114,6 +117,9 @@ export class FarmScene extends Phaser.Scene {
   private job: Job | null = null;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
   private animals: Animal[] = [];
+  private cats: FarmCats | null = null;
+  /** Seconds since this farmer last moved (shy cats watch for it). */
+  private still = 0;
   private plots: PlotView[] = [];
   private bubble?: Phaser.GameObjects.Container;
   private marker!: Phaser.GameObjects.Graphics;
@@ -222,6 +228,7 @@ export class FarmScene extends Phaser.Scene {
         return;
       }
       this.refreshPlots();
+      this.cats?.sync();
     };
     store.on('change', onChange);
 
@@ -249,8 +256,14 @@ export class FarmScene extends Phaser.Scene {
     // Who is on the other map, shown by the way out
     const post = this.props.find((p) => p.kind === 'post')!;
     this.awayTag = this.makeAwayTag((post.x + 0.5) * T, post.y * T - T * 0.35);
-    if (this.onFarm) this.buildFarmBits();
-    else {
+    if (this.onFarm) {
+      this.buildFarmBits();
+      const cats = (this.cats = new FarmCats(this, this.ground, res));
+      this.events.once('shutdown', () => {
+        cats.destroy();
+        if (this.cats === cats) this.cats = null;
+      });
+    } else {
       // On a family farm the monsters are shared through the database
       const net = store.remote ? new WildsNet(store.remote) : null;
       this.mobs = new WoodsMonsters(
@@ -594,6 +607,17 @@ export class FarmScene extends Phaser.Scene {
   private tapThing(wx: number, wy: number) {
     const tx = Math.floor(wx / T);
     const ty = Math.floor(wy / T);
+    // Cats and their gifts come first: they sit in front of everything else
+    const gift = this.cats?.giftAt(wx, wy);
+    if (gift) {
+      this.pickGift(gift);
+      return true;
+    }
+    const cat = this.cats?.catAt(wx, wy);
+    if (cat) {
+      this.tapCat(cat);
+      return true;
+    }
     const prop = this.propAt(wx, wy);
     if (prop) this.startJob({ kind: 'prop', prop, rect: { x: prop.x * T, y: prop.y * T, w: prop.w * T, h: prop.h * T } });
     else if (this.onFarm && store.plot(tx, ty)) this.startJob({ kind: 'plot', tx, ty, rect: { x: tx * T, y: ty * T, w: T, h: T } });
@@ -745,6 +769,10 @@ export class FarmScene extends Phaser.Scene {
     const fy = this.player.y - T * 0.2 + f.y * T * 0.7;
     const tx = Math.floor(fx / T);
     const ty = Math.floor(fy / T);
+    const cat = this.cats?.catAt(fx, fy + T * 0.2);
+    if (cat) return this.tapCat(cat);
+    const gift = this.cats?.giftAt(fx, fy + T * 0.2);
+    if (gift) return this.pickGift(gift);
     const prop = this.propAt(fx, fy);
     if (prop) return this.useProp(prop);
     if (!this.onFarm) return;
@@ -1164,11 +1192,38 @@ export class FarmScene extends Phaser.Scene {
     if (r.kind === 'water' && r.ok) this.burst(x, y + T * 0.5, 0x4aa3d8);
   }
 
+  /** Tap a cat: the farmer turns to it and its card opens (pet it or give it a treat there). */
+  private tapCat(id: CatId) {
+    const at = this.cats?.where(id);
+    if (at) this.player.lookAt(at.x, at.y);
+    this.job = null;
+    this.target = null;
+    this.marker.clear();
+    this.highlight.clear();
+    sfx.tap();
+    this.ui.openCat(id);
+  }
+
+  /** Pick up the gift a happy cat left by its spot. */
+  private pickGift(id: CatId) {
+    const g = store.pickGift(id);
+    if (!g) return;
+    sfx.harvest();
+    const at = this.cats?.where(id) ?? { x: this.player.x, y: this.player.y };
+    this.toast(`A gift from ${catDef(id)!.name}: +${g.n} ${nameOf(g.item, g.n)}`, at.x, at.y - T * 0.8);
+    this.burst(at.x, at.y - T * 0.3, C.gold);
+  }
+
+  /** After a pet or a treat (on the cat's card): the cat looks up and purrs. */
+  cheerCat(id: CatId) {
+    this.cats?.greet(id, this.player.x);
+  }
+
   private useProp(p: Prop) {
     sfx.tap();
     switch (p.kind) {
       case 'board':
-        return this.ui.openWishes();
+        return this.ui.openCats();
       case 'shed':
         return this.ui.openSeeds();
       case 'well': {
@@ -1407,6 +1462,8 @@ export class FarmScene extends Phaser.Scene {
 
     for (const a of this.animals) this.updateAnimal(a, dt);
     this.animalSounds(dt);
+    this.still = len > 0 ? 0 : this.still + dt;
+    this.cats?.update(dt, time, { x: this.player.x, y: this.player.y, still: this.still });
   }
 
   /** Now and then a chicken clucks or a sheep baas, when the farmer is near the pen. */

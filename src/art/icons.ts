@@ -37,13 +37,18 @@ export function drawItem(g: G, id: ItemId) {
       return drawEggs(g);
     case 'wool':
       return drawWool(g);
-    case 'bread':
-      return drawBread(g);
-    case 'stew':
-    case 'soup':
-      return drawBowl(g, id === 'stew' ? 0xe07a2e : 0xf0a030, id === 'stew');
-    case 'pie':
+    case 'biscuit':
+      return drawBiscuits(g);
+    case 'crunchy':
+      return drawCrunchies(g);
+    case 'tart':
       return drawPie(g);
+    case 'puree':
+      return drawBowl(g, 0xf0a030, false);
+    case 'custard':
+      return drawCustard(g);
+    case 'fishcake':
+      return drawFishCake(g);
     default:
       return drawCrop(g, id, 2);
   }
@@ -71,15 +76,68 @@ function drawWool(g: G) {
   g.lineBetween(14, 36, 34, 36);
 }
 
-function drawBread(g: G) {
-  g.fillStyle(0xb5702f, 1);
-  g.fillRoundedRect(7, 18, 34, 20, 9);
-  g.fillStyle(0xd99a4e, 1);
-  g.fillEllipse(24, 22, 34, 18);
-  g.lineStyle(2.5, 0xa65f24, 1);
-  for (const x of [16, 24, 32]) g.lineBetween(x - 3, 16, x + 3, 26);
-  g.fillStyle(C.white, 0.35);
-  g.fillEllipse(17, 18, 10, 4);
+/** Two fish-shaped biscuits. */
+function drawBiscuits(g: G) {
+  for (const [x, y, flip] of [[22, 30, 1], [27, 20, -1]] as const) {
+    g.fillStyle(0xb5702f, 1);
+    g.fillEllipse(x + 1, y + 2, 26, 14);
+    g.fillTriangle(x - 13 * flip, y + 2, x - 21 * flip, y - 5, x - 21 * flip, y + 9);
+    g.fillStyle(0xe0a85e, 1);
+    g.fillEllipse(x, y, 26, 14);
+    g.fillTriangle(x - 12 * flip, y, x - 20 * flip, y - 7, x - 20 * flip, y + 7);
+    g.fillStyle(0x8a5524, 1);
+    g.fillCircle(x + 7 * flip, y - 1, 1.8);
+    g.fillCircle(x - 2 * flip, y + 2, 1.2);
+    g.fillCircle(x + 1 * flip, y - 3, 1.2);
+  }
+}
+
+/** A little dish of crunchy orange kibble. */
+function drawCrunchies(g: G) {
+  g.fillStyle(0xc8553d, 1);
+  g.fillEllipse(24, 33, 38, 14);
+  g.fillStyle(0xe06a4f, 1);
+  g.fillEllipse(24, 30, 36, 11);
+  for (const [x, y] of [[14, 27], [20, 24], [27, 25], [34, 27], [17, 30], [24, 29], [31, 30], [23, 21]] as const) {
+    g.fillStyle(0xb8601e, 1);
+    g.fillCircle(x + 0.8, y + 0.8, 4);
+    g.fillStyle(C.carrot, 1);
+    g.fillCircle(x, y, 4);
+    g.fillStyle(C.white, 0.45);
+    g.fillCircle(x - 1.3, y - 1.3, 1.2);
+  }
+}
+
+/** A cup of egg custard with a caramel top. */
+function drawCustard(g: G) {
+  g.fillStyle(0x5b8fb8, 1);
+  g.fillRoundedRect(11, 20, 26, 20, 6);
+  g.fillStyle(0x6ea6d0, 1);
+  g.fillEllipse(24, 21, 28, 9);
+  g.fillStyle(0xf6d77a, 1);
+  g.fillEllipse(24, 20, 24, 7);
+  g.fillStyle(0xc98a2e, 1);
+  g.fillEllipse(24, 19, 15, 4);
+  g.fillStyle(C.white, 0.5);
+  g.fillRoundedRect(14, 25, 4, 11, 2);
+}
+
+/** A round golden cake with a little fish on top. */
+function drawFishCake(g: G) {
+  g.fillStyle(0xd9a21f, 1);
+  g.fillRoundedRect(8, 22, 32, 16, 7);
+  g.fillStyle(C.gold, 1);
+  g.fillEllipse(24, 22, 32, 12);
+  g.fillStyle(C.cream, 1);
+  for (const x of [12, 18, 24, 30, 36]) g.fillCircle(x, 27, 2.6);
+  g.fillStyle(0xf28c28, 1);
+  g.fillEllipse(25, 18, 15, 8);
+  g.fillTriangle(17, 18, 12, 14, 12, 22);
+  g.fillStyle(C.ink, 1);
+  g.fillCircle(29, 17, 1.3);
+  g.fillStyle(C.white, 0.9);
+  g.fillCircle(38, 12, 1.8);
+  g.fillCircle(10, 10, 1.3);
 }
 
 function drawBowl(g: G, soup: number, chunks: boolean) {

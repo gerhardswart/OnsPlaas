@@ -1,9 +1,16 @@
 /** Everything that can sit in the family storehouse. */
 export type CropKind = 'carrot' | 'wheat' | 'berry' | 'pumpkin';
-export type MealKind = 'bread' | 'stew' | 'soup' | 'pie';
-export type ItemId = CropKind | 'fish' | 'goldfish' | 'egg' | 'wool' | MealKind;
+/** Cat treats, baked in the farmhouse kitchen. */
+export type TreatKind = 'biscuit' | 'crunchy' | 'tart' | 'puree' | 'custard' | 'fishcake';
+export type ItemId = CropKind | 'fish' | 'goldfish' | 'egg' | 'wool' | TreatKind;
 
-export const ITEM_IDS: ItemId[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'fish', 'goldfish', 'egg', 'wool', 'bread', 'stew', 'soup', 'pie'];
+export const TREATS: TreatKind[] = ['biscuit', 'crunchy', 'tart', 'puree', 'custard', 'fishcake'];
+export const isTreat = (id: string): id is TreatKind => (TREATS as string[]).includes(id);
+
+export const ITEM_IDS: ItemId[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'fish', 'goldfish', 'egg', 'wool', ...TREATS];
+
+/** The old kitchen meals, and the treat each one turns into in an older save. */
+export const OLD_MEALS: Record<string, TreatKind> = { bread: 'biscuit', stew: 'crunchy', soup: 'puree', pie: 'tart' };
 
 export const ITEM_NAMES: Record<ItemId, { one: string; many: string }> = {
   carrot: { one: 'carrot', many: 'carrots' },
@@ -14,10 +21,12 @@ export const ITEM_NAMES: Record<ItemId, { one: string; many: string }> = {
   goldfish: { one: 'golden fish', many: 'golden fish' },
   egg: { one: 'egg', many: 'eggs' },
   wool: { one: 'bag of wool', many: 'bags of wool' },
-  bread: { one: 'loaf of bread', many: 'loaves of bread' },
-  stew: { one: 'carrot stew', many: 'carrot stews' },
-  soup: { one: 'pumpkin soup', many: 'pumpkin soups' },
-  pie: { one: 'berry pie', many: 'berry pies' },
+  biscuit: { one: 'fish biscuit', many: 'fish biscuits' },
+  crunchy: { one: 'carrot crunchy', many: 'carrot crunchies' },
+  tart: { one: 'berry tart', many: 'berry tarts' },
+  puree: { one: 'pumpkin purée', many: 'pumpkin purées' },
+  custard: { one: 'egg custard', many: 'egg custards' },
+  fishcake: { one: 'golden fish cake', many: 'golden fish cakes' },
 };
 
 export const itemName = (id: ItemId, n: number) => (n === 1 ? ITEM_NAMES[id].one : ITEM_NAMES[id].many);
@@ -44,20 +53,25 @@ export const CROP_DEFS: Record<CropKind, CropDef> = {
 
 export const SEED_ORDER: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin'];
 
-/** A kitchen step. Chop: tap the board. Stir: draw circles in the pot. Bake: stop the dial in the gold part. */
+/** A kitchen step. Chop: tap the board. Stir: draw circles in the bowl. Bake: stop the dial in the gold part. */
 export type CookStep = 'chop' | 'stir' | 'bake';
 
 export interface Recipe {
-  meal: MealKind;
+  treat: TreatKind;
   name: string;
   need: Partial<Record<ItemId, number>>;
   steps: CookStep[];
+  /** What lies on the chopping board, and the colour of the mix in the bowl. */
+  chop: number;
+  mix: number;
 }
 
-/** What the farmhouse kitchen can cook. Ingredients come out of the family storehouse. */
+/** The cat treats the farmhouse kitchen can bake. Ingredients come out of the family storehouse. */
 export const RECIPES: Recipe[] = [
-  { meal: 'bread', name: 'Bread', need: { wheat: 3 }, steps: ['stir', 'bake'] },
-  { meal: 'stew', name: 'Carrot stew', need: { carrot: 3, fish: 1 }, steps: ['chop', 'stir'] },
-  { meal: 'soup', name: 'Pumpkin soup', need: { pumpkin: 1, carrot: 2 }, steps: ['chop', 'stir', 'bake'] },
-  { meal: 'pie', name: 'Berry pie', need: { berry: 2, wheat: 2, egg: 1 }, steps: ['stir', 'chop', 'bake'] },
+  { treat: 'crunchy', name: 'Carrot crunchies', need: { carrot: 3 }, steps: ['chop', 'bake'], chop: 0xef8a2b, mix: 0xe07a2e },
+  { treat: 'biscuit', name: 'Fish biscuits', need: { wheat: 2, fish: 1 }, steps: ['stir', 'bake'], chop: 0x7fb2d6, mix: 0xf3e3c3 },
+  { treat: 'tart', name: 'Berry tart', need: { berry: 2, wheat: 1, egg: 1 }, steps: ['stir', 'chop', 'bake'], chop: 0xe2344a, mix: 0xf3e3c3 },
+  { treat: 'puree', name: 'Pumpkin purée', need: { pumpkin: 1, egg: 1 }, steps: ['chop', 'stir'], chop: 0xf08a24, mix: 0xf0a030 },
+  { treat: 'custard', name: 'Egg custard', need: { egg: 2, wheat: 1 }, steps: ['stir', 'bake'], chop: 0xf3dcc0, mix: 0xf6d77a },
+  { treat: 'fishcake', name: 'Golden fish cake', need: { goldfish: 1, wheat: 2, egg: 1 }, steps: ['chop', 'stir', 'bake'], chop: 0xf0c23b, mix: 0xf3e3c3 },
 ];

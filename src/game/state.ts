@@ -1,5 +1,5 @@
-import { CropKind, CROP_DEFS, ITEM_IDS, ItemId } from './items';
-import { VILLAGERS } from './villagers';
+import { CropKind, CROP_DEFS, ITEM_IDS, ItemId, OLD_MEALS, TreatKind, isTreat } from './items';
+import { CATS, CatId, catDef, STARTER_CATS, MOOD_MAX, MOOD_STEP_MS, HAPPY, OKAY, PET_MS, GIFT_MS, GIFTS, GIFT_COUNT } from './cats';
 import { FIELD, MEADOW_FIELD, Unlocks } from '../world/map';
 import { GREENHOUSE_SPEED, PROJECTS, ProjectId, projectDef } from './projects';
 
@@ -15,20 +15,25 @@ export interface Plot {
   wateredAt: number | null;
 }
 
-export interface Wish {
-  id: string;
-  villager: number;
-  need: Partial<Record<ItemId, number>>;
-  hearts: number;
+/** One cat's mood, shared by the family. The mood drops by the clock, like crops grow. */
+export interface CatState {
+  /** 0 Sulky to 4 Purring, as it was at `at`. */
+  mood: number;
+  /** When the mood was last set (ms since epoch). */
+  at: number;
+  /** When each farmer last petted this cat (by player id). */
+  pets?: Record<string, number>;
+  /** When its next gift is ready (it shows while the cat is happy). */
+  gift?: number;
 }
 
 export interface FarmState {
   v: 1;
   plots: Record<string, Plot>;
   store: Record<ItemId, number>;
-  hearts: number;
-  wishes: Wish[];
-  wishesDone: number;
+  /** The family's purrs: earned by caring for the cats, never spent. */
+  purrs: number;
+  cats: Partial<Record<CatId, CatState>>;
   seed: CropKind;
   water: number;
   fishCaught: number;
@@ -58,8 +63,8 @@ export function freshFarm(now = Date.now()): FarmState {
   plots[plotKey(3, 7)] = { crop: 'wheat', stage: 1, wateredAt: null };
   plots[plotKey(4, 7)] = { crop: 'wheat', stage: 1, wateredAt: null };
   const store = Object.fromEntries(ITEM_IDS.map((id) => [id, 0])) as Record<ItemId, number>;
-  const s: FarmState = { v: 1, plots, store, hearts: 0, wishes: [], wishesDone: 0, seed: 'carrot', water: WATER_MAX, fishCaught: 0, projects: {} };
-  while (s.wishes.length < 3) s.wishes.push(newWish(s, now));
+  const s: FarmState = { v: 1, plots, store, purrs: 0, cats: {}, seed: 'carrot', water: WATER_MAX, fishCaught: 0, projects: {} };
+  settleCats(s, now);
   return s;
 }
 
@@ -99,47 +104,46 @@ export function secondsLeft(p: Plot, now = Date.now(), speed = 1) {
   return Math.max(0, Math.ceil(CROP_DEFS[p.crop].stageSec * speed - (now - p.wateredAt) / 1000));
 }
 
-export function canFill(s: FarmState, w: Wish) {
-  return Object.entries(w.need).every(([id, n]) => s.store[id as ItemId] >= (n ?? 0));
-}
-
-/** Wishes get a little bigger as the family fills more of them. */
-export function newWish(s: FarmState, now = Date.now()): Wish {
-  const level = s.wishesDone;
-  const r = Math.random;
-  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
-  const pool: Partial<Record<ItemId, number>>[] =
-    level < 3
-      ? [{ carrot: 2 }, { carrot: 4 }, { wheat: 3 }, { fish: 1 }, { carrot: 2, wheat: 3 }]
-      : level < 8
-        ? [{ carrot: 6 }, { wheat: 6 }, { berry: 3 }, { fish: 2 }, { carrot: 4, fish: 1 }, { pumpkin: 1 }, { wheat: 3, berry: 3 }, { egg: 2 }, { bread: 1 }]
-        : [{ pumpkin: 2 }, { berry: 6 }, { fish: 3, carrot: 4 }, { goldfish: 1 }, { wheat: 9 }, { pumpkin: 1, berry: 3 }, { fish: 4 }, { pie: 1 }, { stew: 1 }, { wool: 2 }, { soup: 1, egg: 2 }];
-  const need = { ...pick(pool) };
-  const worth: Partial<Record<ItemId, number>> = { pumpkin: 4, goldfish: 4, berry: 2, fish: 2, egg: 2, wool: 2, bread: 4, stew: 5, soup: 5, pie: 6 };
-  const size = Object.entries(need).reduce((t, [id, n]) => t + (n ?? 0) * (worth[id as ItemId] ?? 1), 0);
-  const used = new Set(s.wishes.map((w) => w.villager));
-  const free = VILLAGERS.map((_, i) => i).filter((i) => !used.has(i));
-  return {
-    id: `${now.toString(36)}-${Math.floor(r() * 1e6).toString(36)}`,
-    villager: free.length ? pick(free) : Math.floor(r() * VILLAGERS.length),
-    need,
-    hearts: size >= 8 ? 3 : size >= 4 ? 2 : 1,
-  };
-}
-
 /** Check a loaded save and fill in anything missing, so old saves keep working. */
 export function normalise(raw: unknown): FarmState | null {
   if (!raw || typeof raw !== 'object' || (raw as FarmState).v !== 1) return null;
   const base = freshFarm();
   const r = raw as Partial<FarmState>;
+  const old = raw as { hearts?: number; wishes?: unknown; wishesDone?: unknown };
   const s: FarmState = {
     ...base,
     ...r,
     v: 1,
     plots: { ...base.plots },
-    store: { ...base.store, ...(r.store ?? {}) },
-    wishes: Array.isArray(r.wishes) && r.wishes.length ? r.wishes.filter((w) => w && w.need).slice(0, 3) : base.wishes,
+    store: { ...base.store },
+    // Hearts from the old villager wishes carry over as purrs
+    purrs: typeof r.purrs === 'number' ? r.purrs : typeof old.hearts === 'number' ? old.hearts : 0,
+    cats: {},
   };
+  delete (s as { hearts?: unknown }).hearts;
+  delete (s as { wishes?: unknown }).wishes;
+  delete (s as { wishesDone?: unknown }).wishesDone;
+  // Only items the game still knows; meals from the old kitchen become the nearest cat treat
+  for (const [id, n] of Object.entries(r.store ?? {})) {
+    if (typeof n !== 'number' || n <= 0) continue;
+    const to = (id in s.store ? id : OLD_MEALS[id]) as ItemId | undefined;
+    if (to) s.store[to] += n;
+  }
+  // Cats: Firebase drops zeros, so a sulky cat may come back without its mood
+  const rc = (r.cats ?? {}) as Record<string, Partial<CatState> | undefined>;
+  for (const def of CATS) {
+    const c = rc[def.id];
+    if (!c || typeof c.at !== 'number') continue;
+    const cs: CatState = { mood: Math.max(0, Math.min(MOOD_MAX, Math.round(c.mood ?? 0))), at: c.at };
+    if (c.pets && typeof c.pets === 'object') {
+      const pets: Record<string, number> = {};
+      for (const [k, t] of Object.entries(c.pets)) if (typeof t === 'number') pets[k] = t;
+      if (Object.keys(pets).length) cs.pets = pets;
+    }
+    if (typeof c.gift === 'number') cs.gift = c.gift;
+    s.cats[def.id] = cs;
+  }
+  settleCats(s, Date.now());
   // Only keep plots that still exist on the map
   for (const k of Object.keys(s.plots)) {
     const p = r.plots?.[k];
@@ -155,7 +159,10 @@ export function normalise(raw: unknown): FarmState | null {
     const v = rp[def.id];
     if (!v) continue;
     const got: Partial<Record<ItemId, number>> = {};
-    for (const [id, n] of Object.entries(v.got ?? {})) if (id in s.store && typeof n === 'number' && n > 0) got[id as ItemId] = n;
+    for (const [raw, n] of Object.entries(v.got ?? {})) {
+      const id = (raw in s.store ? raw : OLD_MEALS[raw]) as ItemId | undefined;
+      if (id && typeof n === 'number' && n > 0) got[id] = (got[id] ?? 0) + n;
+    }
     projects[def.id] = typeof v.done === 'number' ? { got, done: v.done } : { got };
   }
   s.projects = projects;
@@ -194,17 +201,124 @@ export function harvestOn(s: FarmState, x: number, y: number) {
   return n;
 }
 
-export function fillWishOn(s: FarmState, id: string, now: number): Wish | null {
-  const i = s.wishes.findIndex((w) => w.id === id);
-  const w = s.wishes[i];
-  if (!w || !canFill(s, w)) return null;
-  for (const [item, n] of Object.entries(w.need)) s.store[item as ItemId] -= n ?? 0;
-  s.hearts += w.hearts;
-  s.wishesDone += 1;
-  s.wishes.splice(i, 1);
-  s.wishes.splice(i, 0, newWish(s, now));
-  finishReadyOn(s, now);
-  return w;
+// ---------- Cats ----------
+
+/** The cats living on this farm now. */
+export function catsHere(_s: FarmState): CatId[] {
+  return [...STARTER_CATS];
+}
+
+/** Every cat that lives here gets a mood. A cat that just moved in arrives happy. */
+export function settleCats(s: FarmState, now: number) {
+  for (const id of catsHere(s)) s.cats[id] ??= { mood: HAPPY, at: now };
+}
+
+/** How long one mood step lasts for this cat (ms). */
+export function moodStep(_s: FarmState, id: CatId) {
+  return MOOD_STEP_MS * (catDef(id)?.pace ?? 1);
+}
+
+/** A cat's mood right now: 0 Sulky to 4 Purring. */
+export function moodOf(s: FarmState, id: CatId, now: number) {
+  const c = s.cats[id];
+  if (!c) return HAPPY;
+  const drop = Math.floor(Math.max(0, now - c.at) / moodStep(s, id));
+  return Math.max(0, Math.min(MOOD_MAX, c.mood - drop));
+}
+
+/** Milliseconds until the cat's mood drops one step (null when it is already Sulky). */
+export function msToDrop(s: FarmState, id: CatId, now: number) {
+  const c = s.cats[id];
+  if (!c || moodOf(s, id, now) <= 0) return null;
+  const step = moodStep(s, id);
+  return step - (Math.max(0, now - c.at) % step);
+}
+
+function setMood(s: FarmState, id: CatId, mood: number, now: number) {
+  const c = (s.cats[id] ??= { mood: HAPPY, at: now });
+  c.mood = Math.max(0, Math.min(MOOD_MAX, mood));
+  c.at = now;
+  // A happy cat starts saving up a gift
+  if (c.mood >= HAPPY && c.gift == null) c.gift = now + GIFT_MS;
+}
+
+/** Can this farmer pet this cat now? Returns ms to wait (0 = yes). */
+export function petWait(s: FarmState, id: CatId, who: string, now: number) {
+  const t = s.cats[id]?.pets?.[who];
+  return t == null ? 0 : Math.max(0, t + PET_MS - now);
+}
+
+export type PetResult = { mood: number; purrs: number } | null;
+
+/**
+ * Pet a cat. Petting cheers a sad cat up to Okay (a shy cat, who loves it, up to Happy).
+ * Petting a happy cat earns a purr. Each farmer can pet each cat once in a while.
+ */
+export function petOn(s: FarmState, id: CatId, who: string, now: number): PetResult {
+  if (!catsHere(s).includes(id) || petWait(s, id, who, now) > 0) return null;
+  const def = catDef(id)!;
+  const before = moodOf(s, id, now);
+  let purrs = 0;
+  if (before >= HAPPY) purrs = 1;
+  const top = def.personality === 'shy' ? HAPPY : OKAY;
+  const lift = def.personality === 'shy' ? 2 : 1;
+  const after = before < top ? Math.min(top, before + lift) : before;
+  if (after !== before) setMood(s, id, after, now);
+  const c = s.cats[id]!;
+  c.pets = { ...(c.pets ?? {}), [who]: now };
+  s.purrs += purrs;
+  return { mood: after, purrs };
+}
+
+/** How many mood steps a treat gives this cat. */
+export function treatLift(id: CatId, treat: TreatKind) {
+  const def = catDef(id)!;
+  const fav = def.fav === treat;
+  if (def.personality === 'greedy') return fav ? 3 : 2;
+  return fav ? 2 : 1;
+}
+
+export type FeedResult = { mood: number; purrs: number; fav: boolean } | null;
+
+/** Give a cat a treat from the storehouse. A favourite treat counts double. */
+export function feedOn(s: FarmState, id: CatId, treat: TreatKind, now: number): FeedResult {
+  if (!catsHere(s).includes(id) || !isTreat(treat) || (s.store[treat] ?? 0) <= 0) return null;
+  const def = catDef(id)!;
+  const fav = def.fav === treat;
+  const before = moodOf(s, id, now);
+  let after = Math.min(MOOD_MAX, before + treatLift(id, treat));
+  // A proud cat only lets its favourite lift it above Okay
+  if (def.personality === 'proud' && !fav) after = Math.max(before, Math.min(after, OKAY));
+  s.store[treat] -= 1;
+  setMood(s, id, after, now);
+  const purrs = fav ? 2 : 1;
+  s.purrs += purrs;
+  return { mood: after, purrs, fav };
+}
+
+/** Is a gift waiting by this cat? */
+export function giftReady(s: FarmState, id: CatId, now: number) {
+  const g = s.cats[id]?.gift;
+  return g != null && now >= g && moodOf(s, id, now) >= HAPPY;
+}
+
+/** What the waiting gift is (worked out from the cat and the time, so every device agrees). */
+export function giftOf(s: FarmState, id: CatId): { item: ItemId; n: number } | null {
+  const g = s.cats[id]?.gift;
+  if (g == null) return null;
+  let h = 0;
+  for (const ch of `${id}:${g}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const item = GIFTS[h % GIFTS.length];
+  return { item, n: GIFT_COUNT[item] ?? 1 };
+}
+
+/** Pick up a cat's gift: it goes into the storehouse. */
+export function pickGiftOn(s: FarmState, id: CatId, now: number) {
+  if (!giftReady(s, id, now)) return null;
+  const g = giftOf(s, id)!;
+  addItemOn(s, g.item, g.n);
+  s.cats[id]!.gift = now + GIFT_MS;
+  return g;
 }
 
 /** How many of `item` a project still needs. */
@@ -213,11 +327,11 @@ export function stillNeeds(s: FarmState, pid: ProjectId, item: ItemId) {
   return Math.max(0, need - (s.projects[pid]?.got[item] ?? 0));
 }
 
-/** Are all a project's items in, and are there enough hearts? */
+/** Are all a project's items in, and are there enough purrs? */
 export function projectReady(s: FarmState, pid: ProjectId) {
   const def = projectDef(pid);
   if (!def) return false;
-  return s.hearts >= def.hearts && Object.keys(def.need).every((id) => stillNeeds(s, pid, id as ItemId) === 0);
+  return s.purrs >= def.purrs && Object.keys(def.need).every((id) => stillNeeds(s, pid, id as ItemId) === 0);
 }
 
 /** Finish every project that is ready. Returns the ones that finished just now. */
