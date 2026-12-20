@@ -49,6 +49,16 @@ export function drawItem(g: G, id: ItemId) {
       return drawCustard(g);
     case 'fishcake':
       return drawFishCake(g);
+    case 'bark':
+      return drawBark(g);
+    case 'prickle':
+      return drawPrickles(g);
+    case 'fluff':
+      return drawFluff(g);
+    case 'pebble':
+      return drawPebbles(g);
+    case 'bell':
+      return drawBell(g);
     default:
       return drawCrop(g, id, 2);
   }
@@ -106,6 +116,84 @@ function drawCrunchies(g: G) {
     g.fillStyle(C.white, 0.45);
     g.fillCircle(x - 1.3, y - 1.3, 1.2);
   }
+}
+
+/** Two curls of bark from Knorstomp. */
+function drawBark(g: G) {
+  for (const [x, y, a] of [[18, 28, -0.35], [29, 24, 0.3]] as const) {
+    const c = Math.cos(a), sn = Math.sin(a);
+    const pt = (px: number, py: number) => ({ x: x + px * c - py * sn, y: y + px * sn + py * c });
+    g.fillStyle(0x6b4428, 1);
+    g.fillPoints([pt(-6, -14), pt(6, -14), pt(7, 14), pt(-7, 14)] as Phaser.Math.Vector2[], true);
+    g.fillStyle(0x8a5d33, 1);
+    g.fillPoints([pt(-4, -13), pt(5, -13), pt(5, 13), pt(-5, 13)] as Phaser.Math.Vector2[], true);
+    g.lineStyle(1.6, 0x5a3820, 1);
+    g.lineBetween(pt(-1, -11).x, pt(-1, -11).y, pt(-2, 11).x, pt(-2, 11).y);
+    g.lineBetween(pt(2.5, -9).x, pt(2.5, -9).y, pt(3, 6).x, pt(3, 6).y);
+  }
+}
+
+/** A little bundle of green prickles from Doringbol. */
+function drawPrickles(g: G) {
+  g.fillStyle(0x4e8f3e, 1);
+  for (const [x, y, a] of [[16, 30, -0.5], [24, 28, 0], [32, 30, 0.5], [20, 33, -0.2], [28, 33, 0.25]] as const) {
+    const dx = Math.sin(a) * 18, dy = -Math.cos(a) * 18;
+    g.fillTriangle(x - 3, y, x + 3, y, x + dx, y + dy);
+  }
+  g.fillStyle(0xd9c27a, 1);
+  g.fillRoundedRect(13, 31, 22, 6, 3);
+  g.fillStyle(C.roof, 1);
+  g.fillRect(22, 30, 4, 8);
+}
+
+/** A soft tuft of thistle fluff from Distelspringer. */
+function drawFluff(g: G) {
+  g.lineStyle(1.4, 0xd8cde6, 1);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    g.lineBetween(24, 24, 24 + Math.cos(a) * 15, 24 + Math.sin(a) * 15);
+  }
+  g.fillStyle(0xf6f0fb, 1);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    g.fillCircle(24 + Math.cos(a) * 15, 24 + Math.sin(a) * 15, 3.2);
+  }
+  g.fillStyle(0xb48ad6, 1);
+  g.fillCircle(24, 24, 5);
+  g.fillStyle(0x6a9a4a, 1);
+  g.fillRect(23, 29, 2, 12);
+}
+
+/** Three shiny pebbles. */
+function drawPebbles(g: G) {
+  for (const [x, y, w, h, c] of [[17, 31, 16, 11, 0x7fb2d6], [31, 32, 15, 10, 0xb48ad6], [24, 22, 15, 12, 0x6cc0a8]] as const) {
+    g.fillStyle(0x000000, 0.12);
+    g.fillEllipse(x + 1, y + 2, w, h);
+    g.fillStyle(c, 1);
+    g.fillEllipse(x, y, w, h);
+    g.fillStyle(C.white, 0.75);
+    g.fillEllipse(x - w * 0.18, y - h * 0.2, w * 0.3, h * 0.22);
+  }
+  g.fillStyle(C.white, 0.95);
+  g.fillCircle(37, 15, 1.8);
+  g.fillCircle(11, 20, 1.3);
+}
+
+/** Christoffel's Golden bell, for the Cat Lord's palace. */
+function drawBell(g: G) {
+  g.fillStyle(0xc0392b, 1);
+  g.fillRoundedRect(19, 6, 10, 6, 3);
+  g.fillStyle(0xd9a21f, 1);
+  g.fillPoints([{ x: 24, y: 10 }, { x: 34, y: 16 }, { x: 37, y: 34 }, { x: 11, y: 34 }, { x: 14, y: 16 }] as Phaser.Math.Vector2[], true);
+  g.fillStyle(C.gold, 1);
+  g.fillPoints([{ x: 24, y: 11 }, { x: 32, y: 17 }, { x: 34, y: 32 }, { x: 14, y: 32 }, { x: 16, y: 17 }] as Phaser.Math.Vector2[], true);
+  g.fillStyle(0xd9a21f, 1);
+  g.fillRoundedRect(9, 32, 30, 5, 2.5);
+  g.fillCircle(24, 39, 3.5);
+  g.fillStyle(C.white, 0.6);
+  g.fillEllipse(19, 20, 4, 9);
+  g.fillStyle(C.white, 0.95);
+  g.fillCircle(38, 10, 1.8);
 }
 
 /** A cup of egg custard with a caramel top. */

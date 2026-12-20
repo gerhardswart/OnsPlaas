@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { drawCatLord, drawScratchPost, drawCushions, drawFountain, drawPalace } from './catBuilds';
 import { C } from './palette';
 import { TILE } from '../config';
 import { Ground, MAP_H, MAP_W, POND, PEN, RIVER_X, BRIDGE, Prop, hash } from '../world/map';
@@ -448,6 +449,16 @@ export function drawProp(g: G, p: Prop, repaired = false) {
       g.fillRect(T * 0.2, T * 0.33, T * 0.5, 3);
       break;
     }
+    case 'catlord':
+      return drawCatLord(g);
+    case 'scratchpost':
+      return drawScratchPost(g);
+    case 'cushions':
+      return drawCushions(g);
+    case 'fountain':
+      return drawFountain(g);
+    case 'palace':
+      return drawPalace(g);
   }
 }
 

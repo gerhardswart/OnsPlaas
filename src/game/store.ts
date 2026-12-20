@@ -653,7 +653,7 @@ class Store extends Phaser.Events.EventEmitter {
   pet(id: CatId) {
     const who = this.playerKey();
     let r: ReturnType<typeof petOn> = null;
-    this.apply((s, now) => {
+    this.applyAndCelebrate((s, now) => {
       const res = petOn(s, id, who, now);
       if (s === this.s) r = res;
     });
@@ -663,7 +663,7 @@ class Store extends Phaser.Events.EventEmitter {
   /** Give a cat a treat from the storehouse. */
   feedCat(id: CatId, treat: TreatKind) {
     let r: ReturnType<typeof feedOn> = null;
-    this.apply((s, now) => {
+    this.applyAndCelebrate((s, now) => {
       const res = feedOn(s, id, treat, now);
       if (s === this.s) r = res;
     });

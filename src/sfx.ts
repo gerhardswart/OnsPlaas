@@ -208,6 +208,10 @@ export const sfx = {
   roar: () => { tone(110, 0.9, 'sawtooth', 0.04, 0, 55); tone(82, 1.1, 'triangle', 0.05, 0.1, 50); puff(200, 0.8, 0.06); },
   /** The woods are clear: a happy little tune. */
   cleared: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.07, i * 0.13)),
+  /** A cat says thank you: a soft little meow (only when a farmer pets or feeds it). */
+  meow: () => { tone(620, 0.12, 'triangle', 0.045, 0, 900); tone(900, 0.22, 'triangle', 0.045, 0.11, 520); },
+  /** A happy cat purrs: a soft low rumble. */
+  purr: () => { for (let i = 0; i < 6; i++) tone(70 + (i % 2) * 6, 0.13, 'sawtooth', 0.018, i * 0.12, 64); },
   /** A sheep says hello. */
   baa: () => {
     if (!ANIMAL_SOUNDS) return;

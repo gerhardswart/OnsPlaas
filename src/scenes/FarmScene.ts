@@ -10,7 +10,7 @@ import { WildsNet } from '../net/wilds';
 import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { itemName, ItemId } from '../game/items';
-import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
+import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, GATE_ROW } from '../world/map';
 import { WATER_MAX } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
 import { loadLook } from '../save';
@@ -24,6 +24,7 @@ import { CROP_DEFS, CropKind } from '../game/items';
 import { Baked, baked, resFor } from '../art/bake';
 import { FarmCats } from './farmCats';
 import { catDef, CatId } from '../game/cats';
+import { PROJECTS } from '../game/projects';
 import { itemName as nameOf } from '../game/items';
 
 /** A family member seen walking on this farm. */
@@ -177,7 +178,7 @@ export class FarmScene extends Phaser.Scene {
     this.switching = false;
     this.open = store.unlocks();
     this.ground = this.onFarm ? buildGround(this.open) : buildWoods();
-    this.props = this.onFarm ? PROPS : WOODS_PROPS;
+    this.props = this.onFarm ? propsFor(this.open) : WOODS_PROPS;
     this.animals = [];
     this.plots = [];
     this.target = null;
@@ -197,7 +198,7 @@ export class FarmScene extends Phaser.Scene {
     // The camera zoom is set first, so the art is baked as sharp as it is shown.
     this.fitCamera();
     const res = (this.res = resFor(this.cameras.main.zoom));
-    const groundKey = `ground:${this.mapId}:${this.open.bridge}:${this.open.greenhouse}`;
+    const groundKey = `ground:${this.mapId}:${unlockSig(this.open)}`;
     const ground = baked(this, groundKey, { x: 0, y: 0, w: MAP_W * T, h: MAP_H * T }, res, (g) => {
       if (this.onFarm) drawGround(g, this.ground);
       else drawWoodsGround(g, this.ground);
@@ -222,8 +223,9 @@ export class FarmScene extends Phaser.Scene {
       if (this.sys.isSleeping()) return;
       // A family project opened a new part of the farm (maybe on someone else's phone): rebuild the map.
       const u = store.unlocks();
-      if (this.onFarm && (u.bridge !== this.open.bridge || u.greenhouse !== this.open.greenhouse)) {
-        const cheer = u.bridge && !this.open.bridge ? 'The bridge is fixed! Go see the river meadow.' : 'The greenhouse is repaired! Crops grow faster.';
+      if (this.onFarm && unlockSig(u) !== unlockSig(this.open)) {
+        const fresh = PROJECTS.filter((p) => u[p.id] && !this.open[p.id]).pop();
+        const cheer = fresh ? `${fresh.name} is finished! ${fresh.reward}.` : '';
         this.scene.restart({ x: this.player.x, y: this.player.y, cheer });
         return;
       }
@@ -1025,17 +1027,13 @@ export class FarmScene extends Phaser.Scene {
     const c = this.mobs!.middle(m);
     sfx.harvest();
     if (m.kind === 'christoffel') {
-      const got: Partial<Record<ItemId, number>> = {};
-      for (let i = 0; i < BOSS_LOOT; i++) {
-        const id = rollLoot();
-        got[id] = (got[id] ?? 0) + 1;
-      }
+      const got: Partial<Record<ItemId, number>> = { ...BOSS_LOOT };
       store.addItems(got);
       const list = Object.entries(got).map(([id, n]) => `${n} ${itemName(id as ItemId, n!)}`).join(', ');
       this.toast(`Christoffel left ${list}!`, c.x, c.y - T);
       return;
     }
-    const id = rollLoot();
+    const id = rollLoot(m.kind);
     store.addItem(id, 1);
     this.toast(`+1 ${itemName(id, 1)}`, c.x, c.y);
   }
@@ -1236,14 +1234,16 @@ export class FarmScene extends Phaser.Scene {
         return this.goMini('Roundup');
       case 'bell':
         return this.goMini('CropSwap');
+      case 'catlord':
+        return this.ui.openProjects();
       case 'greenhouse':
-        return this.ui.openProjects('greenhouse');
+        return this.ui.openProjects();
       case 'post':
         // The signpost to the other map: walk on along the path through the edge
         return this.showBubble(p);
       case 'sign':
         if (this.open.bridge) return this.showBubble({ ...p, note: 'The river meadow. Plant more crops in the meadow field!' });
-        return this.ui.openProjects('bridge');
+        return this.ui.openProjects();
       default:
         return this.showBubble(p);
     }

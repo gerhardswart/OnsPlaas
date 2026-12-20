@@ -107,5 +107,5 @@ export const PET_MS = MOOD_STEP_MS;
 export const GIFT_MS = 2 * MOOD_STEP_MS;
 
 /** What a gift can be. Picked from the cat and the time, so every device agrees. */
-export const GIFTS: ItemId[] = ['carrot', 'carrot', 'wheat', 'wheat', 'berry', 'fish', 'fish', 'egg', 'egg', 'wool', 'pumpkin', 'goldfish'];
-export const GIFT_COUNT: Partial<Record<ItemId, number>> = { carrot: 3, wheat: 3, berry: 2, fish: 1, egg: 1, wool: 1, pumpkin: 1, goldfish: 1 };
+export const GIFTS: ItemId[] = ['carrot', 'carrot', 'wheat', 'wheat', 'berry', 'fish', 'fish', 'egg', 'egg', 'wool', 'pumpkin', 'goldfish', 'pebble'];
+export const GIFT_COUNT: Partial<Record<ItemId, number>> = { carrot: 3, wheat: 3, berry: 2, fish: 1, egg: 1, wool: 1, pumpkin: 1, goldfish: 1, pebble: 1 };
