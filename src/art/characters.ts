@@ -24,7 +24,7 @@ export const CRITTERS: Critter[] = [
   { kind: 'bunny', name: 'Bunny', body: 0xf3e6d4, belly: 0xfffaf2, dark: 0xc9b49a, accent: 0xf4a9bb },
   { kind: 'fox', name: 'Fox', body: 0xe98a3f, belly: 0xfff4e4, dark: 0xb85f22, accent: 0x3a2a1a },
   { kind: 'hedgehog', name: 'Hedgehog', body: 0xe0bd92, belly: 0xf6e3c8, dark: 0x6b4a2f, accent: 0x5b3d27 },
-  { kind: 'frog', name: 'Frog', body: 0x7cc35a, belly: 0xeaf7cf, dark: 0x4f8f37, accent: 0xeaf7cf },
+  { kind: 'frog', name: 'Frog', body: 0x2f9e6e, belly: 0xf0f7d8, dark: 0x1e6b4a, accent: 0xf0f7d8 },
   // New farmers go at the end: saved looks and other players refer to a farmer by its index.
   { kind: 'cat', name: 'Cat', body: 0xf2a04e, belly: 0xfff1dc, dark: 0xc96f28, accent: 0xf4a9bb },
 ];
