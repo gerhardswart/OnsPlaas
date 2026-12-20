@@ -51,9 +51,9 @@ export interface Prop {
 }
 
 export const PROPS: Prop[] = [
-  { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Kitchen: cook meals', note: 'Cook meals in Kitchen Rush.' },
+  { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Kitchen: bake cat treats', note: 'Bake cat treats in Kitchen Rush.' },
   { kind: 'shed', x: 3, y: 2, w: 2, h: 2, label: 'Seed shed', note: 'Pick which seeds to plant.' },
-  { kind: 'board', x: 10, y: 2, w: 1, h: 1, label: 'Wish board', note: 'Fill villager wishes to earn hearts.' },
+  { kind: 'board', x: 10, y: 2, w: 1, h: 1, label: 'Cat board', note: 'See how the farm cats feel.' },
   { kind: 'barn', x: 3, y: 14, w: 4, h: 3, label: 'Barn: Animal Round-up', note: 'Round up the runaway animals.' },
   { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse: project', note: 'A family project will repair this.' },
   { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Crop Swap', note: 'Ring the bell for Crop Swap.' },

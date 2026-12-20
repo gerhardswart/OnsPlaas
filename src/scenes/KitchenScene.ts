@@ -27,7 +27,7 @@ const STEP_HELP: Record<CookStep, string> = {
 
 /**
  * Kitchen Rush: pick a recipe, then chop, stir and bake in order.
- * Ingredients come out of the family storehouse. Every meal comes out fine;
+ * Ingredients come out of the family storehouse. Every treat comes out fine;
  * doing every step well (a star each) cooks a second one for free.
  */
 export class KitchenScene extends Phaser.Scene {
@@ -45,7 +45,7 @@ export class KitchenScene extends Phaser.Scene {
   private art!: Phaser.GameObjects.Graphics;
   private status!: Phaser.GameObjects.Text;
   private center = { x: 0, y: 0, r: 0 };
-  /** True from taking the ingredients until the meal is in the storehouse. */
+  /** True from taking the ingredients until the treat is in the storehouse. */
   private cooking = false;
   private joining = false;
   private together: Together | null = null;
@@ -126,7 +126,7 @@ export class KitchenScene extends Phaser.Scene {
       },
     });
     this.together.startExtra = () => {
-      this.paid = null; // the meal is on its way now
+      this.paid = null; // the treat is on its way now
       const l = store.live;
       return { cook: { r: this.pickedR, step: 0, stars: 0, order: l ? playerOrder(l) : [], prog: 0, needle: 0, zone: 0.35 + Math.random() * 0.45 } };
     };
@@ -162,17 +162,21 @@ export class KitchenScene extends Phaser.Scene {
     this.status.setText('');
     const W = this.scale.width;
     const H = this.scale.height;
-    const w = Math.min(W - u(24), u(520));
-    const h = Math.min(H - u(100), u(470));
+    const h = Math.min(H - u(100), u(520));
+    const tog0 = canPlayTogether();
+    // Six treats: on a short, wide screen (a phone on its side) they sit in two columns
+    const cols = (h - u(70) - (tog0 ? u(62) : 0)) / RECIPES.length < u(50) && W >= u(620) ? 2 : 1;
+    const w = Math.min(W - u(24), u(cols === 2 ? 860 : 520));
     const cy = u(80) + h / 2;
     this.layer.push(card(this, W / 2, cy, w, h));
     const top = cy - h / 2;
     const tog = canPlayTogether();
     if (!tog) this.togetherMenu = false;
-    this.layer.push(text(this, W / 2, top + u(30), this.togetherMenu ? 'What shall we cook together?' : 'What shall we cook?', 22, hex(C.ink), 700).setDepth(41));
-    const rowH = (h - u(70) - (tog ? u(62) : 0)) / RECIPES.length;
+    this.layer.push(text(this, W / 2, top + u(30), this.togetherMenu ? 'What shall we bake together?' : 'Which cat treat shall we bake?', 22, hex(C.ink), 700).setDepth(41));
+    const rowH = (h - u(70) - (tog ? u(62) : 0)) / Math.ceil(RECIPES.length / cols);
+    const colW = w / cols;
     if (tog) {
-      const tb = button(this, W / 2, top + h - u(40), this.togetherMenu ? 'Cook alone' : 'Cook together', () => {
+      const tb = button(this, W / 2, top + h - u(40), this.togetherMenu ? 'Bake alone' : 'Bake together', () => {
         unlockAudio();
         this.togetherMenu = !this.togetherMenu;
         this.showMenu();
@@ -181,25 +185,26 @@ export class KitchenScene extends Phaser.Scene {
       this.layer.push(tb);
     }
     RECIPES.forEach((r, i) => {
-      const y = top + u(60) + i * rowH;
+      const y = top + u(60) + Math.floor(i / cols) * rowH;
+      const left = W / 2 - w / 2 + (i % cols) * colW;
       const ok = store.canCook(r);
       const bg = this.add.graphics().setDepth(41);
       bg.fillStyle(ok ? 0xe9f5d8 : 0xf1e8d4, 1);
-      bg.fillRoundedRect(W / 2 - w / 2 + u(12), y + u(4), w - u(24), rowH - u(8), u(14));
+      bg.fillRoundedRect(left + u(12), y + u(4), colW - u(24), rowH - u(8), u(14));
       this.layer.push(bg);
-      const x0 = W / 2 - w / 2 + u(14);
+      const x0 = left + u(14);
       const iconS = Math.min(u(54), rowH * 0.7);
-      this.layer.push(itemIcon(this, r.meal, x0 + u(8) + iconS / 2, y + rowH / 2, iconS).setDepth(42));
+      this.layer.push(itemIcon(this, r.treat, x0 + u(8) + iconS / 2, y + rowH / 2, iconS).setDepth(42));
       const tx = x0 + u(16) + iconS;
-      this.layer.push(text(this, tx, y + rowH * 0.32, r.name, 16, hex(C.ink), 700).setOrigin(0, 0.5).setDepth(42));
+      this.layer.push(text(this, tx, y + rowH * 0.32, r.name, rowH < u(56) ? 14 : 16, hex(C.ink), 700).setOrigin(0, 0.5).setDepth(42));
       let ix = tx;
       for (const [id, n] of Object.entries(r.need) as [ItemId, number][]) {
         const enough = store.s.store[id] >= n;
-        this.layer.push(itemIcon(this, id, ix + u(12), y + rowH * 0.68, u(26)).setDepth(42));
+        this.layer.push(itemIcon(this, id, ix + u(12), y + rowH * 0.68, Math.min(u(26), rowH * 0.4)).setDepth(42));
         this.layer.push(text(this, ix + u(26), y + rowH * 0.68, `${Math.min(store.s.store[id], n)}/${n}`, 13, enough ? '#2e7d32' : '#8a5a3a', 700).setOrigin(0, 0.5).setDepth(42));
-        ix += u(62);
+        ix += u(58);
       }
-      const b = button(this, W / 2 + w / 2 - u(66), y + rowH / 2, ok ? (this.togetherMenu ? 'Together' : 'Cook') : 'Need more', () => {
+      const b = button(this, left + colW - u(66), y + rowH / 2, ok ? (this.togetherMenu ? 'Together' : 'Bake') : 'Need more', () => {
         unlockAudio();
         if (!ok) {
           sfx.nope();
@@ -255,7 +260,7 @@ export class KitchenScene extends Phaser.Scene {
 
   private onLive(l: LiveState) {
     this.live = l;
-    if (this.ended) return; // this player is putting the meal away and shows the result
+    if (this.ended) return; // this player is putting the treat away and shows the result
     if (l.phase === 'done') return this.showTogetherResult(l);
     if (this.cooking) this.syncTurn(l);
   }
@@ -315,10 +320,10 @@ export class KitchenScene extends Phaser.Scene {
     this.ended = true;
     const perfect = cook.stars >= r.steps.length;
     const n = perfect ? 2 : 1;
-    const reward = { [r.meal]: n } as Partial<Record<ItemId, number>>;
+    const reward = { [r.treat]: n } as Partial<Record<ItemId, number>>;
     const first = await store.liveClaimReward();
     if (first) {
-      store.event(`and the family cooked ${n} ${itemName(r.meal, n)} together`);
+      store.event(`and the family baked ${n} ${itemName(r.treat, n)} together`);
       store.liveEnd(cook.by ?? {}, { reward });
     }
     this.showTogetherResult(store.live ?? this.live!, reward, first, cook);
@@ -344,7 +349,7 @@ export class KitchenScene extends Phaser.Scene {
       perfect ? `Perfect! ${stars} stars` : `${r.name} is ready!`,
       (c?.by ?? l.result ?? {}) as Record<string, number>,
       'steps',
-      reward ?? l.reward ?? { [r.meal]: perfect ? 2 : 1 },
+      reward ?? l.reward ?? { [r.treat]: perfect ? 2 : 1 },
       add,
     );
   }
@@ -462,7 +467,7 @@ export class KitchenScene extends Phaser.Scene {
     });
   }
 
-  /** The meal is ready. Leaving halfway still gives the meal: nothing is wasted. */
+  /** The treat is ready. Leaving halfway still gives the treat: nothing is wasted. */
   private finishCooking() {
     const r = this.recipe!;
     if (!this.cooking) return;
@@ -473,8 +478,8 @@ export class KitchenScene extends Phaser.Scene {
     this.status.setText('');
     const perfect = this.stars === r.steps.length;
     const n = perfect ? 2 : 1;
-    store.event(`cooked ${n} ${itemName(r.meal, n)}`);
-    this.layer = rewardCard(this, perfect ? 'Perfect! A second one for free' : `${r.name} is ready!`, { [r.meal]: n }, {
+    store.event(`baked ${n} ${itemName(r.treat, n)}`);
+    this.layer = rewardCard(this, perfect ? 'Perfect! A second one for free' : `${r.name} is ready!`, { [r.treat]: n }, {
       line: `${'★'.repeat(this.stars)}${'☆'.repeat(r.steps.length - this.stars)}`,
       again: () => this.showMenu(),
       againLabel: 'Cook more',
@@ -530,7 +535,7 @@ export class KitchenScene extends Phaser.Scene {
       g.fillRoundedRect(x - r * 1.2, y - r * 0.55, r * 2.4, r * 1.1, u(16));
       g.fillStyle(0xc48f55, 1);
       g.fillCircle(x + r * 1.05, y - r * 0.38, u(7));
-      const veg = this.recipe!.meal === 'soup' ? C.pumpkin : this.recipe!.meal === 'pie' ? C.berry : C.carrot;
+      const veg = this.recipe!.chop;
       const cuts = Math.min(this.progress, this.L.chops);
       const total = this.L.chops;
       const len = r * 1.6;
@@ -549,7 +554,7 @@ export class KitchenScene extends Phaser.Scene {
       g.fillRoundedRect(x - r, y - r * 0.2, r * 2, r * 1.05, u(26));
       g.fillStyle(0x76828c, 1);
       g.fillEllipse(x, y - r * 0.2, r * 2.1, r * 0.75);
-      const soup = this.recipe!.meal === 'bread' || this.recipe!.meal === 'pie' ? 0xf3e3c3 : this.recipe!.meal === 'soup' ? 0xf0a030 : 0xe07a2e;
+      const soup = this.recipe!.mix;
       g.fillStyle(soup, 1);
       g.fillEllipse(x, y - r * 0.18, r * 1.85, r * 0.6);
       // A swirl that turns as you stir, and a spoon

@@ -9,6 +9,14 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
+**New: the farm cats.** The game is now about keeping the farm cats happy. Mielie (lazy, naps in the sun),
+Koekie (greedy) and Vlekkie (curious, follows farmers) live on the farm, each with its own favourite treat.
+A cat's mood (Sulky, Meh, Okay, Happy, Purring) drops one step every hour while we test, worked out from timestamps
+like crop growth. Tap a cat to pet it or give it a treat. Treats are baked in the farmhouse kitchen (Kitchen Rush
+now bakes six cat treats instead of meals). Caring for the cats earns **purrs**, which replace hearts and open the
+family projects, and a happy cat now and then leaves a gift by its spot. Villager wishes are gone. A sad cat never
+leaves: it sits under a little cloud until someone cheers it up. The full plan is in the doc "Cat happiness design plan".
+
 **Phase 4: playing together live.** When family members are online at the same time,
 every mini game has a **Play together** button. Everyone else on the farm sees an invite
 with a **Join** button, and the one who started presses Start:
