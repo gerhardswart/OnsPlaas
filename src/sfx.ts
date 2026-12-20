@@ -1,4 +1,8 @@
 import { settings } from './settings';
+import { FarmSong } from './farmMusic';
+
+/** Animal noises (clucks and baas) are off for now: the family found them annoying. Set true to bring them back. */
+export const ANIMAL_SOUNDS = false;
 
 /** Tiny synthesised sound effects. No audio files to download. */
 let ctx: AudioContext | null = null;
@@ -81,30 +85,6 @@ const SCALE = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25];
 
 type Tune = 'farm' | 'woods' | 'boss' | 'swap';
 
-/** A sunny major pentatonic scale (C major) for the farm. */
-const FARM_SCALE = [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99];
-/** The farm's bass walks round C, F, G, C, one chord a bar. */
-const FARM_BASS = [130.81, 174.61, 196, 130.81];
-
-/** One beat of the farm tune: a bouncy bass with a soft off-beat, a cheerful melody, and birds. */
-function farmBeat() {
-  const bar = beat % 16;
-  const root = FARM_BASS[Math.floor(bar / 4)];
-  if (bar % 4 === 0) tone(root, 0.5, 'sine', 0.04);
-  else if (bar % 2 === 0) tone(root * 1.5, 0.18, 'sine', 0.02);
-  if (bar % 2 === 1) tone(root * 2, 0.08, 'triangle', 0.012);
-  if (Math.random() < 0.65) {
-    note = Math.max(0, Math.min(FARM_SCALE.length - 1, note + [-2, -1, 1, 1, 2, 0][Math.floor(Math.random() * 6)]));
-    tone(FARM_SCALE[note], 0.32, 'triangle', 0.03);
-  }
-  if (bar === 15) tone(FARM_SCALE[4], 0.5, 'triangle', 0.025, 0.1);
-  if (Math.random() < 0.06) {
-    const hi = 2400 + Math.random() * 800;
-    tone(hi, 0.06, 'sine', 0.016, 0, hi * 1.3);
-    tone(hi * 1.15, 0.06, 'sine', 0.014, 0.09, hi * 1.45);
-  }
-  beat++;
-}
 /** Crop Swap: a light, plucky tune that hops round F, C, D minor and B flat, with a soft tick. */
 const SWAP_BASS = [174.61, 130.81, 146.83, 116.54];
 const SWAP_SCALE = [349.23, 392, 440, 523.25, 587.33, 698.46, 783.99, 880];
@@ -125,11 +105,11 @@ let tune: Tune | null = null;
 let beatTimer: ReturnType<typeof setInterval> | undefined;
 let beat = 0;
 let note = 4;
+let farmSong: FarmSong | null = null;
 
 /** One beat of music: a wandering melody over a slow bass; faster and bolder while Christoffel is awake. */
 function playBeat() {
   if (!tune || !ctx || !settings.sound || document.hidden) return;
-  if (tune === 'farm') return farmBeat();
   if (tune === 'swap') return swapBeat();
   const boss = tune === 'boss';
   const bar = beat % 8;
@@ -162,13 +142,27 @@ export const music = {
     if (tune === t) return;
     tune = t;
     clearInterval(beatTimer);
+    beatTimer = undefined;
+    farmSong?.stop();
     beat = 0;
-    beatTimer = setInterval(playBeat, t === 'boss' ? 300 : t === 'swap' ? 360 : t === 'farm' ? 420 : 560);
+    if (t === 'farm') {
+      // The song needs the audio context, which only exists after the first tap
+      const begin = () => {
+        if (!ctx || tune !== 'farm') return false;
+        farmSong ??= new FarmSong(ctx, 0.35, () => !!settings.sound && !document.hidden);
+        farmSong.start();
+        return true;
+      };
+      if (!begin()) beatTimer = setInterval(() => { if (begin()) { clearInterval(beatTimer); beatTimer = undefined; } }, 300);
+      return;
+    }
+    beatTimer = setInterval(playBeat, t === 'boss' ? 300 : t === 'swap' ? 360 : 560);
   },
   stop() {
     tune = null;
     clearInterval(beatTimer);
     beatTimer = undefined;
+    farmSong?.stop();
   },
 };
 
@@ -204,7 +198,9 @@ export const sfx = {
   /** The woods are clear: a happy little tune. */
   cleared: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.07, i * 0.13)),
   /** A sheep says hello. */
-  baa: () => { tone(330, 0.35, 'sawtooth', 0.02, 0, 300); tone(336, 0.35, 'triangle', 0.025, 0, 290); },
+  baa: () => {
+    if (!ANIMAL_SOUNDS) return;
+    tone(330, 0.35, 'sawtooth', 0.02, 0, 300); tone(336, 0.35, 'triangle', 0.025, 0, 290); },
   // ---------- Crop Swap ----------
   /** Two pieces trade places. */
   swap: () => { tone(500, 0.1, 'sine', 0.035, 0, 800); tone(800, 0.1, 'sine', 0.03, 0.05, 500); },
@@ -234,5 +230,7 @@ export const sfx = {
   fanfare: () => [523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.5 : 0.16, 'triangle', 0.07, i * 0.11)),
   /** Out of moves: a gentle two-note ending, nothing sad. */
   done: () => { tone(659, 0.2, 'triangle', 0.05); tone(523, 0.35, 'triangle', 0.05, 0.18); },
-  cluck: () => { tone(760, 0.05, 'square', 0.03); tone(640, 0.06, 'square', 0.03, 0.07); },
+  cluck: () => {
+    if (!ANIMAL_SOUNDS) return;
+    tone(760, 0.05, 'square', 0.03); tone(640, 0.06, 'square', 0.03, 0.07); },
 };

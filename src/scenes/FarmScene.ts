@@ -15,7 +15,7 @@ import { WATER_MAX } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
 import { loadLook } from '../save';
 import { store, ActResult, EMOTES, EMOTE_MS, mapOf } from '../game/store';
-import { sfx, music, unlockAudio } from '../sfx';
+import { sfx, music, unlockAudio, ANIMAL_SOUNDS } from '../sfx';
 import { settings } from '../settings';
 import { u } from '../ui';
 import type { UIScene } from './UIScene';
@@ -1412,7 +1412,7 @@ export class FarmScene extends Phaser.Scene {
   /** Now and then a chicken clucks or a sheep baas, when the farmer is near the pen. */
   private animalT = 3;
   private animalSounds(dt: number) {
-    if (!this.onFarm || !this.animals.length) return;
+    if (!ANIMAL_SOUNDS || !this.onFarm || !this.animals.length) return;
     this.animalT -= dt;
     if (this.animalT > 0) return;
     this.animalT = 4 + Math.random() * 5;
