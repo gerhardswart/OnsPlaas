@@ -1251,7 +1251,7 @@ function hintFor(s: FarmState) {
   const def = cur && PROJECTS.find((p) => p.id === cur);
   const miss = def && (Object.keys(def.need) as ItemId[]).find((id) => stillNeeds(s, def.id, id) > 0 && s.store[id] <= 0);
   if (miss && Math.floor(Date.now() / 20000) % 2 === 0) return `For Lord Snorbaard: ${whereFrom(miss)}`;
-  const tips = ['Crops are growing. Try fishing at the pond!', 'Bake cat treats in the kitchen', 'Pet the cats: tap a cat', 'Ring the bell for Crop Swap', 'The barn animals need rounding up'];
+  const tips = ['Crops are growing. Try fishing at the pond!', 'Bake cat treats in the kitchen', 'Pet the cats: tap a cat', 'Ring the bell for Crop Swap', 'Tap the animal pen to round up the animals'];
   return tips[Math.floor(Date.now() / 20000) % tips.length];
 }
 
@@ -1269,7 +1269,7 @@ function whereFrom(id: ItemId) {
   if (id === 'fluff') return 'Thistle fluff comes from Distelspringer in Die Bos';
   if (id === 'pebble') return 'Shiny pebbles: monsters drop them now and then, and happy cats bring some';
   if (id === 'bell') return 'Beat Christoffel in Die Grot for the Golden bell';
-  if (id === 'wool' || id === 'egg') return `Round up the animals at the barn for ${itemName(id, 2)}`;
+  if (id === 'wool' || id === 'egg') return `Round up the animals at the pen for ${itemName(id, 2)}`;
   if (id === 'fish' || id === 'goldfish') return 'Catch fish at the pond';
   const r = RECIPES.find((x) => x.treat === id);
   if (r) return `Bake ${r.name.toLowerCase()} in the kitchen`;

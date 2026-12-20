@@ -82,7 +82,8 @@ interface Rect {
 type Job =
   | { kind: 'plot'; tx: number; ty: number; rect: Rect }
   | { kind: 'prop'; prop: Prop; rect: Rect }
-  | { kind: 'pond'; rect: Rect };
+  | { kind: 'pond'; rect: Rect }
+  | { kind: 'pen'; rect: Rect };
 
 interface Animal {
   g: Baked;
@@ -655,6 +656,7 @@ export class FarmScene extends Phaser.Scene {
       const sign = PROPS.find((q) => q.kind === 'sign')!;
       this.startJob({ kind: 'prop', prop: sign, rect: { x: tx * T, y: ty * T, w: T, h: T } });
     } else if (this.ground[ty]?.[tx] === 'w') this.startJob({ kind: 'pond', rect: { x: tx * T, y: ty * T, w: T, h: T } });
+    else if (this.onFarm && this.ground[ty]?.[tx] === 'N') this.startJob({ kind: 'pen', rect: { x: PEN.x * T, y: PEN.y * T, w: PEN.w * T, h: PEN.h * T } });
     else return false;
     return true;
   }
@@ -787,6 +789,7 @@ export class FarmScene extends Phaser.Scene {
     this.player.lookAt(job.rect.x + job.rect.w / 2, job.rect.y + job.rect.h / 2);
     if (job.kind === 'plot') this.usePlot(job.tx, job.ty);
     else if (job.kind === 'pond') this.goMini('Fishing');
+    else if (job.kind === 'pen') this.goMini('Roundup');
     else this.useProp(job.prop);
   }
 
@@ -811,6 +814,7 @@ export class FarmScene extends Phaser.Scene {
     const hy = Math.floor((this.player.y - 4) / T);
     if (store.plot(hx, hy)) return this.usePlot(hx, hy);
     if (this.ground[ty]?.[tx] === 'w') return this.goMini('Fishing');
+    if (this.ground[ty]?.[tx] === 'N' || this.ground[hy]?.[hx] === 'N') return this.goMini('Roundup');
   }
 
   /** Draw the seed bag or watering can in the farmer's hand, on the side they face. */
@@ -1258,8 +1262,6 @@ export class FarmScene extends Phaser.Scene {
       }
       case 'house':
         return this.goMini('Kitchen');
-      case 'barn':
-        return this.goMini('Roundup');
       case 'bell':
         return this.goMini('CropSwap');
       case 'catlord':

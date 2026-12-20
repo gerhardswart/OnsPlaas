@@ -245,36 +245,6 @@ export function drawProp(g: G, p: Prop, repaired = false) {
       }
       break;
     }
-    case 'barn': {
-      g.fillStyle(C.barn, 1);
-      g.fillRect(T * 0.15, T * 0.9, w - T * 0.3, h - T * 0.95);
-      g.fillStyle(C.roofDark, 1);
-      g.fillPoints(
-        [
-          { x: 0, y: T * 1.05 },
-          { x: w * 0.22, y: T * 0.2 },
-          { x: w * 0.5, y: 0 },
-          { x: w * 0.78, y: T * 0.2 },
-          { x: w, y: T * 1.05 },
-        ] as Phaser.Math.Vector2[],
-        true,
-      );
-      // big door with cross
-      const dw = T * 1.4, dh = T * 1.4, dx = w / 2 - dw / 2, dy = h - dh - 4;
-      g.fillStyle(C.barnTrim, 1);
-      g.fillRect(dx - 4, dy - 4, dw + 8, dh + 4);
-      g.fillStyle(0x9e3a2f, 1);
-      g.fillRect(dx, dy, dw, dh);
-      g.lineStyle(4, C.barnTrim, 1);
-      g.lineBetween(dx, dy, dx + dw, dy + dh);
-      g.lineBetween(dx + dw, dy, dx, dy + dh);
-      // hay loft
-      g.fillStyle(C.barnTrim, 1);
-      g.fillCircle(w / 2, T * 0.62, 12);
-      g.fillStyle(C.straw, 1);
-      g.fillCircle(w / 2, T * 0.62, 8);
-      break;
-    }
     case 'greenhouse': {
       // overgrown, broken glasshouse waiting for a family project
       g.fillStyle(C.woodDark, 1);
