@@ -95,8 +95,9 @@ export class TitleScene extends Phaser.Scene {
 
     // Scarf colours
     const swY = rowY + card / 2 + u(compact ? 34 : 44);
-    const sw = u(compact ? 40 : 44);
     const swGap = u(10);
+    // Shrink the swatches a little if they would not fit a narrow phone; the tap zone stays 44px+.
+    const sw = Math.min(u(compact ? 40 : 44), (W - u(24) - swGap * (SCARVES.length - 1)) / SCARVES.length);
     const sx0 = W / 2 - ((sw + swGap) * SCARVES.length - swGap) / 2 + sw / 2;
     SCARVES.forEach((col, i) => {
       const x = sx0 + i * (sw + swGap);
