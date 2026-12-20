@@ -27,8 +27,9 @@ export const CRITTERS: Critter[] = [
   { kind: 'frog', name: 'Frog', body: 0x7cc35a, belly: 0xeaf7cf, dark: 0x4f8f37, accent: 0xeaf7cf },
 ];
 
-/** Scarf colours. Each player picks one so everyone can spot themselves on a shared farm. */
-export const SCARVES = [0xe0533d, 0x3d7fe0, 0xe8b52f, 0x9a5ee0, 0x2fa58a, 0xf07fb0];
+/** Scarf colours (red, blue, yellow, purple, teal, pink, orange). Each player picks one so everyone can spot themselves on a shared farm. */
+export const SCARVES = [0xe0533d, 0x3d7fe0, 0xe8b52f, 0x9a5ee0, 0x2fa58a, 0xf07fb0, 0xf5821f];
+// New colours go at the end: saved looks and other players refer to a scarf by its index.
 
 /** The box the art is drawn in, and where the feet are. */
 export const BOX = 96;
