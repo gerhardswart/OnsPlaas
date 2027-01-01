@@ -65,7 +65,10 @@ export const CROP_DEFS: Record<CropKind, CropDef> = {
 
 export const SEED_ORDER: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'corn'];
 
-/** A kitchen step. Chop: tap the board. Stir: draw circles in the bowl. Bake: stop the dial in the gold part. */
+/** Food that can fly through the kitchen to be chopped. */
+export type CutFood = 'carrot' | 'berry' | 'pumpkin' | 'goldfish';
+
+/** A kitchen step. Chop: swipe through the food Koekie throws. Stir: draw circles in the bowl. Bake: stop the dial in the gold part. */
 export type CookStep = 'chop' | 'stir' | 'bake';
 
 export interface Recipe {
@@ -73,17 +76,19 @@ export interface Recipe {
   name: string;
   need: Partial<Record<ItemId, number>>;
   steps: CookStep[];
-  /** What lies on the chopping board, and the colour of the mix in the bowl. */
+  /** What Koekie throws in the chopping step, for recipes that have one. */
+  cut?: CutFood;
+  /** The colour of the drops when it is cut, and of the mix in the pot. */
   chop: number;
   mix: number;
 }
 
 /** The cat treats the farmhouse kitchen can bake. Ingredients come out of the family storehouse. */
 export const RECIPES: Recipe[] = [
-  { treat: 'crunchy', name: 'Carrot crunchies', need: { carrot: 3 }, steps: ['chop', 'bake'], chop: 0xef8a2b, mix: 0xe07a2e },
+  { treat: 'crunchy', name: 'Carrot crunchies', need: { carrot: 3 }, steps: ['chop', 'bake'], cut: 'carrot', chop: 0xef8a2b, mix: 0xe07a2e },
   { treat: 'biscuit', name: 'Fish biscuits', need: { wheat: 2, fish: 1 }, steps: ['stir', 'bake'], chop: 0x7fb2d6, mix: 0xf3e3c3 },
-  { treat: 'tart', name: 'Berry tart', need: { berry: 2, wheat: 1, egg: 1 }, steps: ['stir', 'chop', 'bake'], chop: 0xe2344a, mix: 0xf3e3c3 },
-  { treat: 'puree', name: 'Pumpkin purée', need: { pumpkin: 1, egg: 1 }, steps: ['chop', 'stir'], chop: 0xf08a24, mix: 0xf0a030 },
+  { treat: 'tart', name: 'Berry tart', need: { berry: 2, wheat: 1, egg: 1 }, steps: ['stir', 'chop', 'bake'], cut: 'berry', chop: 0xe2344a, mix: 0xf3e3c3 },
+  { treat: 'puree', name: 'Pumpkin purée', need: { pumpkin: 1, egg: 1 }, steps: ['chop', 'stir'], cut: 'pumpkin', chop: 0xf08a24, mix: 0xf0a030 },
   { treat: 'custard', name: 'Egg custard', need: { egg: 2, wheat: 1 }, steps: ['stir', 'bake'], chop: 0xf3dcc0, mix: 0xf6d77a },
-  { treat: 'fishcake', name: 'Golden fish cake', need: { goldfish: 1, wheat: 2, egg: 1 }, steps: ['chop', 'stir', 'bake'], chop: 0xf0c23b, mix: 0xf3e3c3 },
+  { treat: 'fishcake', name: 'Golden fish cake', need: { goldfish: 1, wheat: 2, egg: 1 }, steps: ['chop', 'stir', 'bake'], cut: 'goldfish', chop: 0xf0c23b, mix: 0xf3e3c3 },
 ];

@@ -224,7 +224,13 @@ export const sfx = {
   wish: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.07, i * 0.1)),
   away: () => tone(400, 0.3, 'sine', 0.05, 0, 200),
   pop: () => tone(520, 0.08, 'sine', 0.05, 0, 780),
-  chop: () => tone(180, 0.05, 'square', 0.035),
+  // ---------- The kitchen ----------
+  /** A slice through the air, a little higher with every piece in the bowl. */
+  slice: (n: number) => { puff(3200, 0.09, 0.07); tone(420 + Math.min(n, 12) * 28, 0.09, 'triangle', 0.05, 0.03, 260); },
+  /** Koekie throws something up. */
+  toss: () => tone(260, 0.16, 'sine', 0.035, 0, 560),
+  /** The ball of wool bounces off. */
+  boing: () => { tone(190, 0.16, 'triangle', 0.07, 0, 420); tone(420, 0.2, 'triangle', 0.045, 0.14, 210); },
   caw: () => { tone(300, 0.12, 'sawtooth', 0.03, 0, 220); tone(280, 0.12, 'sawtooth', 0.03, 0.14, 200); },
   shoo: () => tone(700, 0.12, 'triangle', 0.05, 0, 1100),
   swish: () => tone(1200, 0.12, 'triangle', 0.035, 0, 300),

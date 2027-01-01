@@ -1,32 +1,36 @@
 import Phaser from 'phaser';
 import { C, hex } from '../art/palette';
-import { freeze } from '../art/bake';
+import { Baked, freeze, resFor } from '../art/bake';
+import { drawKitchen, drawOven, drawPot, OVEN, OVEN_BOX, POT_BOX } from '../art/kitchen';
+import { DPR } from '../config';
 import { button, text, u } from '../ui';
-import { itemIcon } from '../art/icons';
+import { drawItem, itemIcon } from '../art/icons';
 import { CookStep, ItemId, itemName, Recipe, RECIPES } from '../game/items';
 import { store } from '../game/store';
 import { settings, Difficulty } from '../settings';
 import { sfx, unlockAudio } from '../sfx';
 import { topBar, rewardCard, leave, restartOnResize, card, canPlayTogether, Together, togetherResult } from './mini';
 import { LiveState, playerOrder } from '../net/live';
+import { Chef, CHOP_LEVELS, Chopping, Stage } from './chopping';
 
 type Cook = NonNullable<LiveState['cook']>;
 
-const LEVELS: Record<Difficulty, { chops: number; turns: number; zone: number; speed: number; par: number }> = {
-  easy: { chops: 6, turns: 2, zone: 0.3, speed: 0.5, par: 7 },
-  normal: { chops: 9, turns: 3, zone: 0.2, speed: 0.75, par: 5.5 },
-  tricky: { chops: 12, turns: 4, zone: 0.13, speed: 1.05, par: 4.5 },
+const LEVELS: Record<Difficulty, { turns: number; zone: number; speed: number; par: number }> = {
+  easy: { turns: 2, zone: 0.3, speed: 0.5, par: 7 },
+  normal: { turns: 3, zone: 0.2, speed: 0.75, par: 5.5 },
+  tricky: { turns: 4, zone: 0.13, speed: 1.05, par: 4.5 },
 };
 
-const STEP_NAME: Record<CookStep, string> = { chop: 'Chop!', stir: 'Stir!', bake: 'Bake!' };
+const STEP_NAME: Record<CookStep, string> = { chop: 'Chop', stir: 'Stir', bake: 'Bake' };
 const STEP_HELP: Record<CookStep, string> = {
-  chop: 'Tap the board to chop',
-  stir: 'Draw circles in the pot (or tap it)',
-  bake: 'Tap Stop when the needle is in the gold part',
+  chop: 'Swipe to chop!',
+  stir: 'Stir in circles!',
+  bake: 'Stop on the gold part!',
 };
 
 /**
- * Kitchen Rush: pick a recipe, then chop, stir and bake in order.
+ * Kitchen Rush: pick a recipe in the farmhouse kitchen, then chop, stir and bake in order.
+ * Koekie helps: for chopping it throws the food in the air (chopping.ts).
  * Ingredients come out of the family storehouse. Every treat comes out fine;
  * doing every step well (a star each) cooks a second one for free.
  */
@@ -44,6 +48,16 @@ export class KitchenScene extends Phaser.Scene {
   private layer: Phaser.GameObjects.GameObject[] = [];
   private art!: Phaser.GameObjects.Graphics;
   private status!: Phaser.GameObjects.Text;
+  private room: Baked | null = null;
+  private chef!: Chef;
+  private stage!: Stage;
+  private chop: Chopping | null = null;
+  /** The pot or the oven, and the star on the step that is busy. */
+  private tool: Baked | null = null;
+  private chips: Phaser.GameObjects.GameObject[] = [];
+  private toolScale = 1;
+  /** Which steps earned their star. */
+  private won: boolean[] = [];
   private center = { x: 0, y: 0, r: 0 };
   /** True from taking the ingredients until the treat is in the storehouse. */
   private cooking = false;
@@ -84,38 +98,33 @@ export class KitchenScene extends Phaser.Scene {
     this.turnKey = '';
     this.ended = false;
     this.layer = [];
-    const W = this.scale.width;
-    const H = this.scale.height;
-    const g = this.add.graphics();
-    // Kitchen wall with tiles, and a wooden counter
-    g.fillStyle(C.wall, 1);
-    g.fillRect(0, 0, W, H);
-    g.fillStyle(C.wallShade, 1);
-    for (let y = 0; y < H * 0.62; y += u(36)) for (let x = (y / u(36)) % 2 ? u(18) : 0; x < W; x += u(36)) g.fillRect(x, y, u(34), u(34));
-    g.fillStyle(C.woodDark, 1);
-    g.fillRect(0, H * 0.62, W, H);
-    g.fillStyle(C.wood, 1);
-    g.fillRect(0, H * 0.62, W, u(18));
-    g.fillStyle(C.window, 1);
-    g.fillRoundedRect(W * 0.5 - u(60), u(160), u(120), u(80), u(10));
-    g.lineStyle(u(5), C.cream, 1);
-    g.strokeRoundedRect(W * 0.5 - u(60), u(160), u(120), u(80), u(10));
-    g.lineBetween(W * 0.5, u(160), W * 0.5, u(240));
-    freeze(g, { x: 0, y: 0, w: W, h: H });
-
-    this.art = this.add.graphics().setDepth(5);
-    this.status = text(this, W / 2, u(96), '', 20, hex(C.cream), 700).setDepth(30);
+    this.room = null;
+    this.chop = null;
+    this.tool = null;
+    this.chips = [];
+    this.art = this.add.graphics().setDepth(9);
+    this.status = text(this, 0, 0, '', 21, hex(C.cream), 700).setDepth(30);
     this.status.setStroke(hex(0x6b3d22), u(5));
-    this.center = { x: W / 2, y: Math.min(H * 0.6, H - u(170)), r: Math.min(W * 0.32, H * 0.22, u(150)) };
+    this.chef = new Chef(this);
+    this.furnish();
 
     topBar(this, () => this.done());
     restartOnResize(this, () => this.phase === 'menu' && !this.together?.active);
 
+    const onResize = () => this.resized();
+    this.scale.on('resize', onResize);
+    this.events.once('shutdown', () => this.scale.off('resize', onResize));
+
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
-    this.input.on('pointerup', () => (this.lastAngle = null));
+    const onUp = (p: Phaser.Input.Pointer) => {
+      this.lastAngle = null;
+      this.chop?.up(p.id);
+    };
+    this.input.on('pointerup', onUp);
+    this.input.on('pointerupoutside', onUp);
     this.input.keyboard?.on('keydown-ESC', () => this.done());
-    this.input.keyboard?.on('keydown-SPACE', () => this.onAction());
+    this.input.keyboard?.on('keydown-SPACE', (e: KeyboardEvent) => this.onAction(e.repeat));
 
     this.together = new Together(this, 'kitchen', 'Kitchen Rush', {
       onStart: (l) => this.startTogether(l),
@@ -133,6 +142,33 @@ export class KitchenScene extends Phaser.Scene {
     this.events.once('shutdown', () => this.refund());
     if (this.joining) void this.together.join();
     else this.showMenu();
+  }
+
+  /** Draw the room for this screen and decide where everything stands. */
+  private furnish() {
+    const w = this.scale.width / DPR;
+    const h = this.scale.height / DPR;
+    const ct = h - Phaser.Math.Clamp(h * 0.26, 62, 220);
+    // On a phone on its side the words sit next to the Done button, so there is more room to play
+    const flat = h < 480 && w >= 620;
+    const s = Phaser.Math.Clamp(Math.min(h / 250, w / 130), 1.7, 3.4);
+    const off = Math.min(w * 0.255, 230);
+    this.stage = { w, h, ct, top: flat ? 66 : 112, chef: { x: w / 2 - off, s }, bowl: { x: w / 2 + off, s: s / 3 } };
+    this.status.setPosition(u(w / 2), u(flat ? 37 : 92));
+    this.room?.destroy();
+    const g = this.add.graphics();
+    drawKitchen(g, w, h, ct, flat ? 62 : 116);
+    this.room = freeze(g, { x: 0, y: 0, w, h }, DPR).setArtScale(DPR).setDepth(-1);
+    this.chef.place(this.stage).setVisible(true);
+    const r = Math.min(w * 0.28, h * 0.2, 130);
+    this.center = { x: u(w / 2 + (w < 500 ? w * 0.12 : 0)), y: u(ct - 4 - r * 0.85), r: u(r) };
+  }
+
+  /** The screen turned or changed size while cooking: everything moves along, nothing is lost. */
+  private resized() {
+    if (this.phase === 'menu' || !this.cooking || !this.recipe) return;
+    this.furnish();
+    if (this.stepIdx < this.recipe.steps.length) this.setUp();
   }
 
   private done() {
@@ -153,30 +189,43 @@ export class KitchenScene extends Phaser.Scene {
     this.layer = [];
   }
 
+  /** Put away the bowl, the pot or the oven, and the step list. */
+  private tidy() {
+    this.clear();
+    this.art.clear();
+    this.chop?.destroy();
+    this.chop = null;
+    this.tool?.destroy();
+    this.tool = null;
+    this.chips.forEach((o) => o.destroy());
+    this.chips = [];
+    this.status.setText('');
+    this.chef.pose('sit');
+  }
+
   // ---------- Picking a recipe ----------
 
   private showMenu() {
     this.phase = 'menu';
-    this.clear();
-    this.art.clear();
-    this.status.setText('');
-    const W = this.scale.width;
-    const H = this.scale.height;
-    const h = Math.min(H - u(100), u(520));
-    const tog0 = canPlayTogether();
-    // Six treats: on a short, wide screen (a phone on its side) they sit in two columns
-    const cols = (h - u(70) - (tog0 ? u(62) : 0)) / RECIPES.length < u(50) && W >= u(620) ? 2 : 1;
-    const w = Math.min(W - u(24), u(cols === 2 ? 860 : 520));
-    const cy = u(80) + h / 2;
-    this.layer.push(card(this, W / 2, cy, w, h));
-    const top = cy - h / 2;
+    this.tidy();
+    const { w: sw, h: sh, ct, chef } = this.stage;
     const tog = canPlayTogether();
     if (!tog) this.togetherMenu = false;
-    this.layer.push(text(this, W / 2, top + u(30), this.togetherMenu ? 'What shall we bake together?' : 'Which cat treat shall we bake?', 22, hex(C.ink), 700).setDepth(41));
-    const rowH = (h - u(70) - (tog ? u(62) : 0)) / Math.ceil(RECIPES.length / cols);
-    const colW = w / cols;
+    const cols = sw >= 620 ? 3 : 2;
+    const rows = Math.ceil(RECIPES.length / cols);
+    const w = Math.min(sw - 24, cols === 3 ? 660 : 420);
+    const rest = 48 + 8 + (tog ? 60 : 0);
+    const top = 74;
+    // Leave Koekie in view when there is room; on a small screen the card needs the space
+    const above = ct - 47 * chef.s - 8 - top;
+    const keep = above - rest >= rows * 84;
+    const rowH = Phaser.Math.Clamp(((keep ? above : sh - top - 10) - rest) / rows, 66, 112);
+    const h = rest + rows * rowH;
+    this.chef.setVisible(keep);
+    this.layer.push(card(this, u(sw / 2), u(top + h / 2), u(w), u(h)));
+    this.layer.push(text(this, u(sw / 2), u(top + 26), this.togetherMenu ? 'What shall we bake together?' : 'Which cat treat shall we bake?', w < 350 ? 18 : 20, hex(C.ink), 700).setDepth(41));
     if (tog) {
-      const tb = button(this, W / 2, top + h - u(40), this.togetherMenu ? 'Bake alone' : 'Bake together', () => {
+      const tb = button(this, u(sw / 2), u(top + h - 34), this.togetherMenu ? 'Bake alone' : 'Bake together', () => {
         unlockAudio();
         this.togetherMenu = !this.togetherMenu;
         this.showMenu();
@@ -184,40 +233,67 @@ export class KitchenScene extends Phaser.Scene {
       tb.setDepth(42);
       this.layer.push(tb);
     }
+    const colW = (w - 16) / cols;
     RECIPES.forEach((r, i) => {
-      const y = top + u(60) + Math.floor(i / cols) * rowH;
-      const left = W / 2 - w / 2 + (i % cols) * colW;
-      const ok = store.canCook(r);
-      const bg = this.add.graphics().setDepth(41);
-      bg.fillStyle(ok ? 0xe9f5d8 : 0xf1e8d4, 1);
-      bg.fillRoundedRect(left + u(12), y + u(4), colW - u(24), rowH - u(8), u(14));
-      this.layer.push(bg);
-      const x0 = left + u(14);
-      const iconS = Math.min(u(54), rowH * 0.7);
-      this.layer.push(itemIcon(this, r.treat, x0 + u(8) + iconS / 2, y + rowH / 2, iconS).setDepth(42));
-      const tx = x0 + u(16) + iconS;
-      this.layer.push(text(this, tx, y + rowH * 0.32, r.name, rowH < u(56) ? 14 : 16, hex(C.ink), 700).setOrigin(0, 0.5).setDepth(42));
-      let ix = tx;
-      for (const [id, n] of Object.entries(r.need) as [ItemId, number][]) {
-        const enough = store.s.store[id] >= n;
-        this.layer.push(itemIcon(this, id, ix + u(12), y + rowH * 0.68, Math.min(u(26), rowH * 0.4)).setDepth(42));
-        this.layer.push(text(this, ix + u(26), y + rowH * 0.68, `${Math.min(store.s.store[id], n)}/${n}`, 13, enough ? '#2e7d32' : '#8a5a3a', 700).setOrigin(0, 0.5).setDepth(42));
-        ix += u(58);
-      }
-      const b = button(this, left + colW - u(66), y + rowH / 2, ok ? (this.togetherMenu ? 'Together' : 'Bake') : 'Need more', () => {
-        unlockAudio();
-        if (!ok) {
-          sfx.nope();
-          const missing = (Object.entries(r.need) as [ItemId, number][]).find(([id, n]) => store.s.store[id] < n);
-          if (missing) this.flash(`Need ${missing[1] - store.s.store[missing[0]]} more ${itemName(missing[0], 2)}`);
-          return;
-        }
-        if (this.togetherMenu) this.hostTogether(r, i);
-        else this.startCooking(r);
-      }, { w: 100, size: ok ? 17 : 12, fill: ok ? 0x3f9a4a : 0xcfc4ad, color: ok ? hex(C.cream) : hex(0x6b5a45) });
-      b.setDepth(42);
-      this.layer.push(b);
+      const x = sw / 2 - w / 2 + 8 + (i % cols) * colW;
+      const y = top + 48 + Math.floor(i / cols) * rowH;
+      this.layer.push(...this.recipeTile(r, i, x + 3, y + 3, colW - 6, rowH - 6));
     });
+  }
+
+  /** One recipe to tap: the treat, its name and what it needs. In CSS pixels. */
+  private recipeTile(r: Recipe, i: number, x: number, y: number, w: number, h: number) {
+    const ok = store.canCook(r);
+    const objs: Phaser.GameObjects.GameObject[] = [];
+    const bg = this.add.graphics().setDepth(41);
+    const paint = (pressed: boolean) => {
+      bg.clear();
+      bg.fillStyle(ok ? (pressed ? 0xcfe8b4 : 0xe9f5d8) : 0xf1e8d4, 1);
+      bg.fillRoundedRect(u(x), u(y), u(w), u(h), u(14));
+    };
+    paint(false);
+    objs.push(bg);
+    const icon = Math.min(50, h * 0.55);
+    objs.push(itemIcon(this, r.treat, u(x + 8 + icon / 2), u(y + h * 0.36), u(icon)).setDepth(42));
+    const nameW = w - icon - 20;
+    const name = text(this, u(x + 12 + icon + nameW / 2), u(y + h * 0.34), r.name, h < 76 ? 13 : 15, hex(C.ink), 700).setDepth(42);
+    name.setWordWrapWidth(u(nameW), true);
+    objs.push(name);
+    const needs = Object.entries(r.need) as [ItemId, number][];
+    const slot = Math.min(56, (w - 8) / needs.length);
+    needs.forEach(([id, n], j) => {
+      const nx = x + w / 2 + (j - (needs.length - 1) / 2) * slot;
+      const have = store.s.store[id];
+      objs.push(itemIcon(this, id, u(nx - 13), u(y + h * 0.81), u(Math.min(24, h * 0.3))).setDepth(42));
+      objs.push(text(this, u(nx + 11), u(y + h * 0.81), `${Math.min(have, n)}/${n}`, 13, have >= n ? '#2e7d32' : '#8a5a3a', 700).setDepth(42));
+    });
+    const zone = this.add.zone(u(x + w / 2), u(y + h / 2), u(w), u(h)).setDepth(43).setInteractive({ useHandCursor: true });
+    let down = false; // the tap must begin here too, not on the door of the farmhouse
+    zone.on('pointerdown', () => paint((down = true)));
+    zone.on('pointerout', () => paint((down = false)));
+    zone.on('pointerup', () => {
+      if (!down) return;
+      paint((down = false));
+      this.pick(r, i, ok);
+    });
+    objs.push(zone);
+    return objs;
+  }
+
+  private pick(r: Recipe, i: number, ok: boolean) {
+    unlockAudio();
+    if (!ok) {
+      sfx.nope();
+      const missing = (Object.entries(r.need) as [ItemId, number][]).find(([id, n]) => store.s.store[id] < n);
+      if (missing) {
+        const n = missing[1] - store.s.store[missing[0]];
+        this.flash(`Need ${n} more ${itemName(missing[0], n)}`);
+      }
+      return;
+    }
+    sfx.tap();
+    if (this.togetherMenu) this.hostTogether(r, i);
+    else this.startCooking(r);
   }
 
   private flash(msg: string) {
@@ -247,6 +323,7 @@ export class KitchenScene extends Phaser.Scene {
     this.cooking = true;
     this.phase = 'cook';
     this.stars = 0;
+    this.won = [];
     this.turnKey = '';
     this.syncTurn(l);
   }
@@ -275,6 +352,7 @@ export class KitchenScene extends Phaser.Scene {
     if (key === this.turnKey) return;
     const advanced = this.turnKey !== '' && cook.step > this.stepIdx;
     if (advanced && !this.mine && cook.stars > this.stars) this.pop('★ Well done!', true);
+    if (advanced) this.won[cook.step - 1] = cook.stars > this.stars;
     this.turnKey = key;
     this.stepIdx = cook.step;
     this.stars = cook.stars;
@@ -284,11 +362,10 @@ export class KitchenScene extends Phaser.Scene {
     if (!this.mine) {
       const name = l.players[who]?.name ?? 'Someone';
       const verb: Record<CookStep, string> = { chop: 'chopping', stir: 'stirring', bake: 'baking' };
-      this.clear();
-      this.status.setText(`${this.recipe.name} · step ${cook.step + 1} of ${this.recipe.steps.length}: ${name} is ${verb[this.step]}`);
+      this.status.setText(`${name} is ${verb[this.step]}`);
       const order = (cook.order ?? []).filter((id) => l.players[id]);
       const next = order.length > 1 && order[(cook.step + 1) % order.length] === store.remote?.uid && cook.step + 1 < this.recipe.steps.length;
-      this.layer.push(text(this, this.scale.width / 2, u(130), next ? 'You are next! Get ready.' : 'Cheer them on!', 15, hex(0x5b4a36), 700).setDepth(30));
+      this.hint(next ? 'You are next! Get ready.' : 'Cheer them on!');
     } else sfx.wish();
   }
 
@@ -336,9 +413,8 @@ export class KitchenScene extends Phaser.Scene {
     this.cooking = false;
     this.phase = 'result';
     this.mine = false;
-    this.clear();
-    this.art.clear();
-    this.status.setText('');
+    this.tidy();
+    this.chef.pose('happy');
     const r = this.recipe ?? RECIPES[l.cook?.r ?? 0];
     const c = cook ?? l.cook;
     const stars = Math.min(c?.stars ?? 0, r.steps.length);
@@ -356,7 +432,7 @@ export class KitchenScene extends Phaser.Scene {
 
   private pop(msg: string, star: boolean) {
     const W = this.scale.width;
-    const t = text(this, W / 2, this.center.y - this.center.r - u(30), msg, 20, hex(star ? C.gold : C.cream), 700).setDepth(35);
+    const t = text(this, W / 2, u(Math.max(this.stage.top + 30, this.stage.ct * 0.45)), msg, 24, hex(star ? C.gold : C.cream), 700).setDepth(35);
     t.setStroke(hex(0x6b3d22), u(5));
     this.tweens.add({ targets: t, y: t.y - u(30), alpha: 0, delay: 500, duration: 600, onComplete: () => t.destroy() });
   }
@@ -365,12 +441,12 @@ export class KitchenScene extends Phaser.Scene {
 
   private startCooking(r: Recipe) {
     if (!store.takeIngredients(r)) return;
-    this.clear();
     this.recipe = r;
     this.cooking = true;
     this.phase = 'cook';
     this.stepIdx = 0;
     this.stars = 0;
+    this.won = [];
     this.beginStep();
   }
 
@@ -385,24 +461,107 @@ export class KitchenScene extends Phaser.Scene {
     this.needle = 0;
     this.needleDir = 1;
     this.zoneAt = 0.35 + Math.random() * 0.45;
+    this.lastSent = '';
+    this.chop?.destroy();
+    this.chop = null;
+    this.setUp();
+  }
+
+  /** Put out what this step needs: the bowl, the pot or the oven. Progress stays as it is. */
+  private setUp() {
+    const st = this.stage;
+    const watching = !!this.live && !this.mine;
     this.clear();
-    const n = this.recipe!.steps.length;
-    this.status.setText(`${this.recipe!.name} · step ${this.stepIdx + 1} of ${n}: ${STEP_NAME[this.step]}`);
-    this.status.setWordWrapWidth(this.scale.width - u(30), true);
-    const help = text(this, this.scale.width / 2, u(130), STEP_HELP[this.step], 15, hex(0x5b4a36), 700).setDepth(30);
-    this.layer.push(help);
-    if (this.step === 'bake') {
-      const b = button(this, this.scale.width / 2, this.center.y + this.center.r + u(60), 'Stop', () => this.onAction(), { w: 180, size: 22, fill: C.roof });
-      b.setDepth(30);
-      this.layer.push(b);
+    this.art.clear();
+    this.tool?.destroy();
+    this.tool = null;
+    this.status.setText(STEP_HELP[this.step]);
+    this.drawChips();
+    this.chef.place(st);
+    const r = this.recipe!;
+    if (this.step === 'chop') {
+      const L = CHOP_LEVELS[this.live?.diff ?? settings.difficulty];
+      if (this.chop) this.chop.layout(st);
+      else
+        this.chop = new Chopping(this, this.chef, st, r.cut ?? 'carrot', r.chop, L, watching, {
+          onFull: () => {
+            const star = this.chop!.slips <= L.slips;
+            this.stepDone(star, star ? 'Super chopping!' : 'All chopped!');
+          },
+        });
+      if (L.wool && !watching) this.hint('Leave the ball of wool');
+    } else if (this.step === 'stir') {
+      const s = this.center.r / 100;
+      this.tool = new Baked(this, this.center.x, this.center.y).setDepth(8).show(`pot:${r.mix}`, POT_BOX, resFor(s), (g) => drawPot(g, r.mix)).setArtScale(s);
+      this.chef.x = Math.min(this.chef.x, this.center.x - this.center.r * 1.1 - u(13 * st.chef.s));
+    } else {
+      // The oven stands in the counter, with Stop under it (or beside it on a phone on its side)
+      const side = st.h < 480;
+      const bottom = side ? st.h - 8 : Math.min(st.ct + 75, st.h - 96);
+      const s = Phaser.Math.Clamp((bottom - st.top - (side ? 0 : 10)) / OVEN.h, 0.5, 1.25);
+      const x = st.w < 500 ? st.w - (OVEN.w * s) / 2 - 24 : st.w / 2;
+      this.toolScale = DPR * s;
+      this.tool = new Baked(this, u(x), u(bottom - OVEN.h * s)).setDepth(8);
+      this.tool.show(`oven:${r.treat}`, OVEN_BOX, resFor(this.toolScale), (g) => drawOven(g, (o) => this.drawTray(o, r.treat))).setArtScale(this.toolScale);
+      this.chef.x = Math.min(this.chef.x, u(Math.max(36, x - (OVEN.w * s) / 2 - 15 * st.chef.s)));
+      if (!watching) {
+        const bx = side ? Math.min(st.w - 78, x + (OVEN.w * s) / 2 + 100) : st.w / 2;
+        const b = button(this, u(bx), u(side ? st.ct - 40 : st.h - 50), 'Stop', () => this.onAction(), { w: side ? 140 : 190, size: 24, fill: 0x3f9a4a });
+        b.setDepth(30);
+        this.layer.push(b);
+      }
     }
+  }
+
+  /** Two of the treats on the oven's tray. */
+  private drawTray(g: Phaser.GameObjects.Graphics, treat: ItemId) {
+    for (const x of [-70, 4]) {
+      g.save();
+      g.translateCanvas(x, 205);
+      g.scaleCanvas(1.4, 1.4);
+      drawItem(g, treat);
+      g.restore();
+    }
+  }
+
+  /** A small line under the big one. */
+  private hint(msg: string) {
+    const t = text(this, this.status.x, this.status.y + u(25), msg, 15, hex(C.cream), 700).setDepth(30);
+    t.setStroke(hex(0x6b3d22), u(4));
+    this.layer.push(t);
+  }
+
+  /** The steps of this recipe, at the top right: a star for each one done well. */
+  private drawChips() {
+    this.chips.forEach((o) => o.destroy());
+    this.chips = [];
+    const r = this.recipe!;
+    const n = r.steps.length;
+    const sw = this.stage.w;
+    const each = Math.min(86, (sw - 134 - 12 - 50) / n);
+    const w = 50 + each * n;
+    const x0 = sw - 12 - w;
+    const g = this.add.graphics().setDepth(20);
+    g.fillStyle(0x000000, 0.18);
+    g.fillRoundedRect(u(x0), u(16), u(w), u(50), u(25));
+    g.fillStyle(C.cream, 1);
+    g.fillRoundedRect(u(x0), u(12), u(w), u(50), u(25));
+    this.chips.push(g, itemIcon(this, r.treat, u(x0 + 27), u(37), u(34)).setDepth(21));
+    r.steps.forEach((s, i) => {
+      const x = x0 + 46 + i * each;
+      const now = i === this.stepIdx;
+      const done = i < this.stepIdx;
+      g.fillStyle(now ? C.gold : done ? 0x3f9a4a : 0xe9ddc4, 1);
+      g.fillRoundedRect(u(x + 2), u(20), u(each - 4), u(34), u(17));
+      this.chips.push(text(this, u(x + each / 2), u(37), (this.won[i] && done ? '★ ' : '') + STEP_NAME[s], each < 70 ? 14 : 16, hex(done ? C.cream : C.ink), 700).setDepth(21));
+    });
   }
 
   private onDown(p: Phaser.Input.Pointer) {
     if (this.phase !== 'cook' || (this.live && !this.mine)) return;
     const { x, y, r } = this.center;
     const near = Math.hypot(p.x - x, p.y - y) < r * 1.4;
-    if (this.step === 'chop' && near) this.chop();
+    if (this.step === 'chop') this.chop?.down(p.id, p.x, p.y);
     if (this.step === 'stir' && near) {
       // A tap counts for a little stirring too, for anyone who finds circles hard
       this.progress += 1 / 8;
@@ -412,7 +571,9 @@ export class KitchenScene extends Phaser.Scene {
   }
 
   private onMove(p: Phaser.Input.Pointer) {
-    if (this.phase !== 'cook' || this.step !== 'stir' || !p.isDown || (this.live && !this.mine)) return;
+    if (this.phase !== 'cook' || !p.isDown || (this.live && !this.mine)) return;
+    if (this.step === 'chop') this.chop?.move(p.id, p.x, p.y);
+    if (this.step !== 'stir') return;
     const a = Math.atan2(p.y - this.center.y, p.x - this.center.x);
     if (this.lastAngle != null) {
       let d = a - this.lastAngle;
@@ -424,9 +585,9 @@ export class KitchenScene extends Phaser.Scene {
     this.checkStir();
   }
 
-  private onAction() {
+  private onAction(held = false) {
     if (this.phase !== 'cook' || (this.live && !this.mine)) return;
-    if (this.step === 'chop') return this.chop();
+    if (this.step === 'chop') return held ? undefined : this.chop?.key();
     if (this.step === 'stir') {
       this.progress += 1 / 8;
       return this.checkStir();
@@ -434,13 +595,6 @@ export class KitchenScene extends Phaser.Scene {
     // Bake: stop the needle
     const inZone = Math.abs(this.needle - this.zoneAt) < this.L.zone / 2;
     this.stepDone(inZone, inZone ? 'Golden brown!' : 'A little crispy, still tasty!');
-  }
-
-  private chop() {
-    this.progress += 1;
-    sfx.chop();
-    this.cameras.main.shake(60, 0.002);
-    if (this.progress >= this.L.chops) this.stepDone(this.stepT <= this.L.par, this.stepT <= this.L.par ? 'Quick chopping!' : 'All chopped!');
   }
 
   private checkStir() {
@@ -457,6 +611,7 @@ export class KitchenScene extends Phaser.Scene {
       return;
     }
     if (star) this.stars++;
+    this.won[this.stepIdx] = star;
     this.phase = 'result'; // pause input briefly
     this.time.delayedCall(800, () => {
       if (!this.cooking) return;
@@ -473,9 +628,8 @@ export class KitchenScene extends Phaser.Scene {
     if (!this.cooking) return;
     this.cooking = false;
     this.phase = 'result';
-    this.clear();
-    this.art.clear();
-    this.status.setText('');
+    this.tidy();
+    this.chef.pose('happy');
     const perfect = this.stars === r.steps.length;
     const n = perfect ? 2 : 1;
     store.event(`baked ${n} ${itemName(r.treat, n)}`);
@@ -496,10 +650,12 @@ export class KitchenScene extends Phaser.Scene {
       const cook = this.live!.cook;
       if (cook) {
         this.progress = cook.prog ?? 0;
+        if (this.step === 'chop' && cook.step === this.stepIdx) this.chop?.follow(Math.round(this.progress));
         this.needle = cook.needle ?? 0;
       }
       this.stepT += dt;
     } else if (this.phase === 'cook') {
+      if (this.chop) this.progress = this.chop.cuts;
       this.stepT += dt;
       if (this.live) {
         this.sendT -= dtMs;
@@ -519,45 +675,16 @@ export class KitchenScene extends Phaser.Scene {
         if (this.needle <= 0) (this.needle = 0), (this.needleDir = 1);
       }
     }
+    this.chop?.update(dt);
     if (this.recipe && this.stepIdx < this.recipe.steps.length) this.drawStep();
   }
 
+  /** The moving parts of a step: the swirl and spoon in the pot, or the needle on the oven's dial. */
   private drawStep() {
     const g = this.art;
-    const { x, y, r } = this.center;
     g.clear();
-    const step = this.step;
-    if (step === 'chop') {
-      // Board with the vegetable getting cut into slices
-      g.fillStyle(0x000000, 0.15);
-      g.fillRoundedRect(x - r * 1.2, y - r * 0.55 + u(6), r * 2.4, r * 1.1, u(16));
-      g.fillStyle(0xd9a56a, 1);
-      g.fillRoundedRect(x - r * 1.2, y - r * 0.55, r * 2.4, r * 1.1, u(16));
-      g.fillStyle(0xc48f55, 1);
-      g.fillCircle(x + r * 1.05, y - r * 0.38, u(7));
-      const veg = this.recipe!.chop;
-      const cuts = Math.min(this.progress, this.L.chops);
-      const total = this.L.chops;
-      const len = r * 1.6;
-      for (let i = 0; i <= total; i++) {
-        const seg = len / (total + 1);
-        const sx = x - len / 2 + i * seg + (i < cuts ? -u(4) * (cuts - i) * 0.15 : 0);
-        g.fillStyle(veg, 1);
-        g.fillRoundedRect(sx, y - r * 0.18, seg - (i < cuts ? u(3) : 0), r * 0.36, u(6));
-      }
-      g.fillStyle(C.leaf, 1);
-      g.fillTriangle(x + len / 2, y, x + len / 2 + u(26), y - u(16), x + len / 2 + u(24), y + u(14));
-    } else if (step === 'stir') {
-      g.fillStyle(0x000000, 0.15);
-      g.fillEllipse(x, y + r * 0.85, r * 2.3, r * 0.5);
-      g.fillStyle(0x5b6670, 1);
-      g.fillRoundedRect(x - r, y - r * 0.2, r * 2, r * 1.05, u(26));
-      g.fillStyle(0x76828c, 1);
-      g.fillEllipse(x, y - r * 0.2, r * 2.1, r * 0.75);
-      const soup = this.recipe!.mix;
-      g.fillStyle(soup, 1);
-      g.fillEllipse(x, y - r * 0.18, r * 1.85, r * 0.6);
-      // A swirl that turns as you stir, and a spoon
+    if (this.step === 'stir') {
+      const { x, y, r } = this.center;
       const a = this.progress * Math.PI * 2;
       g.lineStyle(u(4), 0xffffff, 0.55);
       g.beginPath();
@@ -576,40 +703,41 @@ export class KitchenScene extends Phaser.Scene {
       g.lineBetween(sx, sy, sx + r * 0.3, sy - r * 0.9);
       // Progress ring
       const f = Math.min(1, this.progress / this.L.turns);
+      const ry = y - r * 1.2 - u(26);
+      g.fillStyle(C.cream, 1);
+      g.fillCircle(x, ry, u(28));
       g.lineStyle(u(8), 0xe2d6bd, 1);
       g.beginPath();
-      g.arc(x, y - r * 1.05, u(22), 0, Math.PI * 2);
+      g.arc(x, ry, u(20), 0, Math.PI * 2);
       g.strokePath();
       g.lineStyle(u(8), 0x3f9a4a, 1);
       g.beginPath();
-      g.arc(x, y - r * 1.05, u(22), -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2);
+      g.arc(x, ry, u(20), -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2);
       g.strokePath();
-    } else {
-      // Oven with a dial: the needle swings, the gold part is "just right"
-      g.fillStyle(0x000000, 0.15);
-      g.fillRoundedRect(x - r * 1.1, y - r * 0.9 + u(6), r * 2.2, r * 1.8, u(20));
-      g.fillStyle(0x8d5a3b, 1);
-      g.fillRoundedRect(x - r * 1.1, y - r * 0.9, r * 2.2, r * 1.8, u(20));
-      g.fillStyle(0x3d2a20, 1);
-      g.fillRoundedRect(x - r * 0.8, y - r * 0.05, r * 1.6, r * 0.75, u(14));
-      g.fillStyle(0xf08a24, 0.6 + 0.3 * Math.sin(this.stepT * 6));
-      g.fillRoundedRect(x - r * 0.7, y + r * 0.45, r * 1.4, r * 0.15, u(6));
-      const cx = x, cy = y - r * 0.2, rr = r * 0.6;
-      const A0 = Math.PI * 1.1, A1 = Math.PI * 1.9;
+    } else if (this.step === 'bake' && this.tool) {
+      const s = this.toolScale;
+      const cx = this.tool.x;
+      const cy = this.tool.y + OVEN.dial * s;
+      const rr = OVEN.r * s;
+      const A0 = Math.PI * 1.08;
+      const A1 = Math.PI * 1.92;
       const ang = (f: number) => A0 + (A1 - A0) * f;
-      g.lineStyle(u(14), 0xf1e4c8, 1);
-      g.beginPath();
-      g.arc(cx, cy, rr, A0, A1);
-      g.strokePath();
-      g.lineStyle(u(14), C.gold, 1);
-      g.beginPath();
-      g.arc(cx, cy, rr, ang(this.zoneAt - this.L.zone / 2), ang(this.zoneAt + this.L.zone / 2));
-      g.strokePath();
+      const arc = (color: number, from: number, to: number) => {
+        g.lineStyle(18 * s, color, 1);
+        g.beginPath();
+        g.arc(cx, cy, rr, ang(from), ang(to));
+        g.strokePath();
+      };
+      arc(0xe2d2ae, 0, 1);
+      arc(C.gold, Math.max(0, this.zoneAt - this.L.zone / 2), Math.min(1, this.zoneAt + this.L.zone / 2));
       const na = ang(this.needle);
-      g.lineStyle(u(5), C.ink, 1);
-      g.lineBetween(cx, cy, cx + Math.cos(na) * rr * 1.05, cy + Math.sin(na) * rr * 1.05);
+      g.lineStyle(6 * s, C.ink, 1);
+      g.lineBetween(cx, cy, cx + Math.cos(na) * rr * 1.03, cy + Math.sin(na) * rr * 1.03);
       g.fillStyle(C.ink, 1);
-      g.fillCircle(cx, cy, u(8));
+      g.fillCircle(cx, cy, 9 * s);
+      // The fire flickers
+      g.fillStyle(C.fireLight, 0.4 + 0.15 * Math.sin(this.stepT * 6));
+      g.fillEllipse(cx, cy + 156 * s, 140 * s, 24 * s);
     }
   }
 }
