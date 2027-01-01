@@ -176,6 +176,9 @@ export function normalise(raw: unknown): FarmState | null {
   const corn = (raw as { corn?: SavedCorn }).corn;
   delete (s as { corn?: unknown }).corn;
   if (typeof corn?.n === 'number' && corn.n > 0) s.store.corn += corn.n;
+  const pancakes = (raw as { pancakes?: number }).pancakes;
+  delete (s as { pancakes?: unknown }).pancakes;
+  if (typeof pancakes === 'number' && pancakes > 0) s.store.pancake += pancakes;
   // The chickens' meal
   const hens = r.hens;
   delete s.hens;
@@ -473,7 +476,7 @@ export function sharedOf(s: FarmState) {
   const { seed: _seed, water: _water, ...shared } = s;
   void _seed;
   void _water;
-  const out = JSON.parse(JSON.stringify(shared)) as Omit<FarmState, 'seed' | 'water'> & { corn?: SavedCorn };
+  const out = JSON.parse(JSON.stringify(shared)) as Omit<FarmState, 'seed' | 'water'> & { corn?: SavedCorn; pancakes?: number };
   // Corn goes in its own part (see SavedCorn); normalise puts it back
   const plots: NonNullable<SavedCorn['plots']> = {};
   for (const [k, p] of Object.entries(out.plots)) {
@@ -483,5 +486,8 @@ export function sharedOf(s: FarmState) {
   }
   out.corn = { n: out.store.corn, plots };
   out.store.corn = 0;
+  // Pancakes too, for a phone still on 1.5.0
+  out.pancakes = out.store.pancake;
+  out.store.pancake = 0;
   return out;
 }

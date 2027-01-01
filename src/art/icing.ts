@@ -42,6 +42,17 @@ export function drawTop(g: G, treat: TreatKind) {
     g.fillCircle(0, -1, 76);
     return;
   }
+  if (treat === 'pancake') {
+    g.fillStyle(0xb9792f, 1);
+    g.fillCircle(0, 5, 94);
+    g.fillStyle(0xecba6c, 1);
+    g.fillCircle(0, 0, 94);
+    g.fillStyle(0xd99c4a, 1);
+    g.fillCircle(0, 0, 80);
+    g.fillStyle(0xe2aa58, 1);
+    g.fillCircle(-4, -4, 66);
+    return;
+  }
   // The golden fish cake
   g.fillStyle(0xc9921c, 1);
   g.fillCircle(0, 5, 94);

@@ -267,6 +267,65 @@ export function drawFlame(g: G) {
   g.fillTriangle(-5.6, -2, 5.6, -2, 0, -17);
 }
 
+/** Dough seen from above, its middle at (0, 0) and 100 to its edge. */
+export const DOUGH_BOX = { x: -106, y: -106, w: 212, h: 216 };
+export function drawDough(g: G) {
+  g.fillStyle(0xd4b678, 1);
+  g.fillEllipse(0, 5, 204, 200);
+  g.fillStyle(0xf4dfb0, 1);
+  g.fillEllipse(0, 0, 204, 200);
+  g.fillStyle(0xfae9c3, 1);
+  g.fillEllipse(-4, -5, 176, 170);
+}
+
+/** The rolling pin, lying across. Its middle at (0, 0). */
+export const PIN_BOX = { x: -136, y: -20, w: 272, h: 48 };
+export function drawPin(g: G) {
+  g.fillStyle(C.woodDark, 1);
+  g.fillRoundedRect(-132, -7, 264, 14, 7);
+  g.fillStyle(C.shadow, 0.14);
+  g.fillRoundedRect(-104, -10, 208, 36, 13);
+  g.fillStyle(C.wood, 1);
+  g.fillRoundedRect(-104, -18, 208, 36, 13);
+  g.fillStyle(0xd5a272, 1);
+  g.fillRoundedRect(-95, -13, 190, 9, 4);
+}
+
+/** A frying pan from the side. The pancake lies at (0, -6). */
+export const PAN_BOX = { x: -72, y: -18, w: 196, h: 46 };
+export function drawPan(g: G) {
+  g.fillStyle(0x2b2b30, 1);
+  g.fillRoundedRect(50, -5, 70, 11, 5);
+  g.fillStyle(0x3a3a42, 1);
+  g.fillEllipse(0, 8, 134, 30);
+  g.fillStyle(0x2b2b30, 1);
+  g.fillEllipse(0, 0, 138, 30);
+  g.fillStyle(0x4a4a54, 1);
+  g.fillEllipse(0, 0, 122, 22);
+}
+
+/** A pancake from the side: golden on top, pale under it. Middle at (0, 0). */
+export const PANCAKE_BOX = { x: -52, y: -20, w: 104, h: 42 };
+export function drawPancake(g: G) {
+  g.fillStyle(0xf3d9a0, 1);
+  g.fillEllipse(0, 4, 94, 24);
+  g.fillStyle(0xc98a3e, 1);
+  g.fillEllipse(0, 1, 94, 24);
+  g.fillStyle(0xe9b565, 1);
+  g.fillEllipse(0, -2, 92, 22);
+  g.fillStyle(0xd99c4a, 1);
+  g.fillEllipse(-6, -2, 56, 12);
+}
+
+/** The shelf a cat sits on. Its top middle at (0, 0). */
+export const SHELF_BOX = { x: -34, y: -4, w: 68, h: 20 };
+export function drawShelf(g: G) {
+  g.fillStyle(C.woodDark, 1);
+  g.fillRoundedRect(-32, -2, 64, 9, 4);
+  g.fillTriangle(-20, 6, -8, 6, -20, 15);
+  g.fillTriangle(20, 6, 8, 6, 20, 15);
+}
+
 /** A storehouse item drawn inside other art, centred at (x, y). */
 function item(g: G, id: ItemId, x: number, y: number, size: number) {
   const s = size / 48;
@@ -287,6 +346,16 @@ export function drawDish(g: G, r: Recipe, stepsDone: number) {
     g.fillStyle(C.wood, 1);
     g.fillRoundedRect(-15, -1, 30, 4, 2);
     g.fillRoundedRect(-15, 6, 30, 3, 1.5);
+    return;
+  }
+  if (r.steps[stepsDone - 1] === 'roll') {
+    // Flat dough on a board
+    g.fillStyle(C.woodDark, 1);
+    g.fillRoundedRect(-17, -2, 34, 12, 4);
+    g.fillStyle(C.wood, 1);
+    g.fillRoundedRect(-17, -5, 34, 12, 4);
+    g.fillStyle(0xfae9c3, 1);
+    g.fillEllipse(0, 0, 27, 8);
     return;
   }
   const stirred = r.steps.slice(0, stepsDone).includes('stir');
@@ -423,6 +492,12 @@ export function drawKitchenProp(g: G, p: Prop) {
       g.fillStyle(0x3d2a20, 1);
       g.fillEllipse(x + 27, y + 11, 30, 11);
       g.fillEllipse(x + 75, y + 11, 30, 11);
+      // The pancake pan
+      g.fillStyle(0x2b2b30, 1);
+      g.fillRoundedRect(x - 13, y + 6, 26, 4.5, 2);
+      g.fillEllipse(x + 27, y + 8, 38, 12);
+      g.fillStyle(0x4a4a54, 1);
+      g.fillEllipse(x + 27, y + 7.5, 31, 8);
       g.fillStyle(C.cream, 1);
       for (const k of [18, 35, 67, 84]) g.fillCircle(x + k, y + 32, 4);
       g.fillRoundedRect(x + 22, y + 40, 58, 4, 2);
@@ -474,10 +549,17 @@ export function drawKitchenProp(g: G, p: Prop) {
           g.fillRoundedRect(jx + 1, cy - 15, 11, 5, 1.5);
         });
       } else {
-        g.fillStyle(0xc8553d, 1);
-        g.fillEllipse(cx, cy + 2, 56, 18);
-        g.fillStyle(0xe06a4f, 1);
-        g.fillEllipse(cx, cy, 47, 12);
+        // Dough with the rolling pin, and the bowl
+        g.fillStyle(0xfae9c3, 1);
+        g.fillEllipse(cx - 27, cy + 1, 42, 26);
+        g.fillStyle(C.woodDark, 1);
+        g.fillRoundedRect(cx - 56, cy - 2, 58, 4, 2);
+        g.fillStyle(0xe0b27c, 1);
+        g.fillRoundedRect(cx - 47, cy - 5, 40, 10, 4);
+        g.fillStyle(0x5f93ba, 1);
+        g.fillEllipse(cx + 32, cy - 5, 40, 11);
+        g.fillStyle(0x7fb2d6, 1);
+        g.fillPoints([[12, -5], [52, -5], [43, 14], [21, 14]].map(([a, b]) => ({ x: cx + a, y: cy + b })) as Phaser.Math.Vector2[], true);
       }
       return;
     }

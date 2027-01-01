@@ -51,6 +51,8 @@ export function drawItem(g: G, id: ItemId) {
       return drawCustard(g);
     case 'fishcake':
       return drawFishCake(g);
+    case 'pancake':
+      return drawPancakes(g);
     case 'bark':
       return drawBark(g);
     case 'prickle':
@@ -210,6 +212,22 @@ function drawCustard(g: G) {
   g.fillEllipse(24, 19, 15, 4);
   g.fillStyle(C.white, 0.5);
   g.fillRoundedRect(14, 25, 4, 11, 2);
+}
+
+/** A stack of pancakes with butter and a berry. */
+function drawPancakes(g: G) {
+  g.fillStyle(0x6ea6d0, 1);
+  g.fillEllipse(24, 37, 42, 11);
+  for (const y of [34, 28, 22]) {
+    g.fillStyle(0xc98a3e, 1);
+    g.fillEllipse(24, y, 33, 12);
+    g.fillStyle(0xecba6c, 1);
+    g.fillEllipse(24, y - 2.5, 33, 11);
+  }
+  g.fillStyle(C.corn, 1);
+  g.fillRoundedRect(20, 14, 10, 6, 2);
+  g.fillStyle(C.berry, 1);
+  g.fillCircle(15, 19, 3);
 }
 
 /** A round golden cake with a little fish on top. */

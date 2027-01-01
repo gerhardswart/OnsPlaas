@@ -793,7 +793,7 @@ export class UIScene extends Phaser.Scene {
     // Its favourite first (also when there is none, to show what to bake), then the other treats the family has
     const treats = [def.fav, ...TREATS.filter((t) => t !== def.fav && s.store[t] > 0)];
     const n = treats.length + 1;
-    const cols = Math.min(n, this.scale.width / DPR < 500 ? 4 : 7);
+    const cols = Math.min(n, this.scale.width / DPR < 500 ? 4 : 8);
     const r = u(27);
     const cw = u(66);
     const ch = u(80);
@@ -962,6 +962,19 @@ export class UIScene extends Phaser.Scene {
       g.strokePath();
       g.fillStyle(C.cream, 1);
       g.fillCircle(Math.cos(2.2) * u(15), r + Math.sin(2.2) * u(15), u(6));
+    } else if (step === 'roll') {
+      // A rolling pin
+      g.lineStyle(u(5), C.cream, 1);
+      g.lineBetween(-u(19), r + u(12), u(19), r - u(12));
+      g.lineStyle(u(13), C.cream, 1);
+      g.lineBetween(-u(11), r + u(7), u(11), r - u(7));
+    } else if (step === 'flip') {
+      // A pan with a pancake over it
+      g.fillStyle(C.cream, 1);
+      g.fillEllipse(-u(3), r + u(9), u(32), u(11));
+      g.fillRoundedRect(u(8), r + u(6), u(16), u(5), u(2));
+      g.fillStyle(C.fireLight, 1);
+      g.fillEllipse(-u(3), r - u(9), u(25), u(9));
     } else if (step === 'deco') {
       // A piping bag with a dot of icing
       g.fillStyle(C.cream, 1);

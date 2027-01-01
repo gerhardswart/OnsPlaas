@@ -18,7 +18,7 @@ export interface Stroke {
 }
 
 /** The treats with room for icing. */
-export const DECORATE: TreatKind[] = ['biscuit', 'tart', 'fishcake'];
+export const DECORATE: TreatKind[] = ['biscuit', 'tart', 'fishcake', 'pancake'];
 /** The number of icing colours; the one after them is for berries. */
 export const BERRY = 4;
 /** The longest design, in characters: plenty for a small drawing, and nothing for the connection to notice. */

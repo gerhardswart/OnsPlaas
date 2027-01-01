@@ -15,6 +15,8 @@ import { LiveState } from '../net/live';
 import { Chef, CHOP_LEVELS, Chopping, Stage } from './chopping';
 import { SPIN_LEVELS, Spinning } from './spinning';
 import { OVEN_LEVELS, OvenWatch } from './ovenWatch';
+import { ROLL_LEVELS, Rolling } from './rolling';
+import { FLIP_LEVELS, Flipping } from './flipping';
 import type { StepEnd, StepGame } from './step';
 import type { FarmScene } from './FarmScene';
 
@@ -255,6 +257,10 @@ export class KitchenScene extends Phaser.Scene {
       }
       case 'bake':
         return new OvenWatch(this, this.chef, st, r.treat, OVEN_LEVELS[diff], end);
+      case 'roll':
+        return new Rolling(this, this.chef, st, ROLL_LEVELS[diff], end);
+      case 'flip':
+        return new Flipping(this, this.chef, st, FLIP_LEVELS[diff], end);
     }
   }
 
