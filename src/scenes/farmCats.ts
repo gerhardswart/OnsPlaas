@@ -13,6 +13,9 @@ const T = TILE;
 const BOX = { x: -T, y: -T * 1.5, w: T * 2, h: T * 2 };
 const WALK = T * 0.9;
 const RUN = T * 1.7;
+/** A cat that follows a farmer stops this far away, clear of the buttons beside other things, and comes along again from a bit farther. */
+const FOLLOW_STOP = T * 2.6;
+const FOLLOW_START = T * 3.2;
 /** The pen and its fence, for a cat's paws (see `solidAt`). */
 const PEN_WALLS = penWalls(8, 4, -4);
 
@@ -43,6 +46,8 @@ export interface Watcher {
   y: number;
   /** Seconds since the farmer last moved. */
   still: number;
+  /** Buttons are open beside something: a shy cat doesn't creep up now, and a following cat stays out from behind them. */
+  busy: boolean;
 }
 
 /**
@@ -154,8 +159,13 @@ export class FarmCats {
     return best;
   }
 
+  /** Does this cat come up to farmers by itself? Then being close doesn't mean the farmer wants it. */
+  comesAlong(id: CatId) {
+    return ['curious', 'greedy', 'shy'].includes(catDef(id)!.personality);
+  }
+
   /** A shy cat that crept up to a farmer standing still. */
-  creptUp(me: Watcher): CatId | null {
+  creptUp(me: Omit<Watcher, 'busy'>): CatId | null {
     if (me.still < 2) return null;
     return this.views.find((v) => v.def.personality === 'shy' && !v.to && Math.hypot(v.x - me.x, v.y - me.y) < T * 1.7)?.id ?? null;
   }
@@ -255,9 +265,20 @@ export class FarmCats {
     const follows = (p === 'curious' && dMe < T * 6) || (p === 'greedy' && anyTreat && dMe < T * 4.5);
     if (follows) {
       v.asleep = false;
-      if (dMe > T * 1.4) {
-        v.to = { x: me.x - Math.sign(me.x - v.x || 1) * T * 0.9, y: me.y + T * 0.1 };
-        v.speed = dMe > T * 3 ? RUN : WALK;
+      if (me.busy && v.y > me.y + T * 0.3) {
+        // The buttons are below the farmer: wait beside them instead
+        const side = v.x < me.x ? -1 : 1;
+        const x = [side, -side].map((s) => me.x + s * FOLLOW_STOP).find((tx) => !this.solidAt(tx, me.y));
+        if (x != null) {
+          v.to = { x, y: me.y };
+          v.speed = RUN;
+          return;
+        }
+      }
+      if (dMe > (v.to ? FOLLOW_STOP : FOLLOW_START)) {
+        const k = (FOLLOW_STOP - T * 0.1) / dMe;
+        v.to = { x: me.x + (v.x - me.x) * k, y: me.y + (v.y - me.y) * k };
+        v.speed = dMe > T * 4 ? RUN : WALK;
       } else if (v.to) {
         v.to = null;
         v.look = me.x < v.x ? -1 : 1;
@@ -277,7 +298,7 @@ export class FarmCats {
           v.speed = RUN;
           return;
         }
-      } else if (me.still > 2 && dMe > T * 1.6) {
+      } else if (me.still > 2 && !me.busy && dMe > T * 1.6) {
         v.to = { x: me.x + (v.x < me.x ? -1 : 1) * T * 1.3, y: me.y };
         v.speed = WALK * 0.6;
         return;

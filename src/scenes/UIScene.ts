@@ -83,6 +83,12 @@ export class UIScene extends Phaser.Scene {
     return this.panelOpen || this.input.hitTestPointer(p).length > 0;
   }
 
+  /** Is this spot in between the round buttons (or on their words) beside a cat or the tool shed? */
+  isBetweenButtons(x: number, y: number) {
+    const n = this.nearParts;
+    return !!n?.box.visible && Math.abs(x - n.box.x) < n.w / 2 && y > n.box.y && y < n.box.y + n.h;
+  }
+
   create() {
     this.panelKind = null;
     this.menuOpen = false;
