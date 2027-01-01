@@ -41,6 +41,8 @@ export const C = {
   berry: 0xe2344a,
   pumpkin: 0xf08a24,
   pumpkinDark: 0xd06f16,
+  corn: 0xffd531,
+  cornDark: 0xe0a81c,
   wheat: 0xe8c45a,
   wheatDark: 0xc9a23d,
   shadow: 0x000000,

@@ -1018,7 +1018,7 @@ export class UIScene extends Phaser.Scene {
 
   private fillSeeds(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
     const s = store.s;
-    const cols = a.w / DPR < 420 ? 2 : 4;
+    const cols = a.w / DPR < 420 ? 2 : SEED_ORDER.length;
     const rows = Math.ceil(SEED_ORDER.length / cols);
     const cw = a.w / cols;
     const ch = Math.min(u(160), (a.h - u(90)) / rows);

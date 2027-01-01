@@ -26,6 +26,10 @@ import {
   plotOpen,
   growSpeed,
   secondsLeft,
+  hensNow,
+  feedHensOn,
+  takeEggsOn,
+  LAY_MS,
 } from './state';
 import { PROJECTS, ProjectId, projectDef } from './projects';
 import { Recipe } from './items';
@@ -484,8 +488,8 @@ class Store extends Phaser.Events.EventEmitter {
   /** Call regularly: moves crops on by the clock (on this device's copy). */
   tick() {
     if (growAll(this.s, this.now())) this.changed();
-    // Cats' moods drop and gifts appear by the clock: redraw when that happens
-    const sig = this.catSig();
+    // Cats' moods drop, and gifts and eggs appear by the clock: redraw when that happens
+    const sig = `${this.catSig()}|${this.hens()}`;
     if (sig !== this.lastCatSig) {
       this.lastCatSig = sig;
       this.emit('change', this.s);
@@ -693,6 +697,38 @@ class Store extends Phaser.Events.EventEmitter {
     const res = g as ReturnType<typeof pickGiftOn>;
     if (res) this.remote?.post(`found a gift from ${catDef(id)!.name}: ${res.n} ${itemName(res.item, res.n)}`);
     return res;
+  }
+
+  /** What the chickens are up to now. */
+  hens() {
+    return hensNow(this.s, this.now());
+  }
+
+  /** Seconds until the eggs are ready (0 when the chickens are not eating). */
+  eggSeconds() {
+    return this.s.hens ? Math.max(0, Math.ceil((this.s.hens.at + LAY_MS - this.now()) / 1000)) : 0;
+  }
+
+  /** Give the chickens corn from the storehouse. Returns how many they got. */
+  feedHens() {
+    let n = 0;
+    this.apply((s, now) => {
+      const got = feedHensOn(s, now);
+      if (s === this.s) n = got;
+    });
+    if (n) this.remote?.post(`fed the chickens ${n} corn`);
+    return n;
+  }
+
+  /** Pick up the eggs the chickens laid. Returns how many. */
+  takeEggs() {
+    let n = 0;
+    this.apply((s, now) => {
+      const got = takeEggsOn(s, now);
+      if (s === this.s) n = got;
+    });
+    if (n) this.remote?.post(`picked up ${n} ${itemName('egg', n)} from the chickens`);
+    return n;
   }
 
   mood(id: CatId) {

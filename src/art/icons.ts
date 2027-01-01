@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { C } from './palette';
-import { drawCrop } from './world';
+import { drawCrop, drawCob } from './world';
 import { TILE } from '../config';
 import { ItemId, CropKind } from '../game/items';
 
@@ -33,6 +33,8 @@ export function drawItem(g: G, id: ItemId) {
     case 'fish':
     case 'goldfish':
       return drawFish(g, id === 'goldfish');
+    case 'corn':
+      return drawCob(g, 24, 24, 42);
     case 'egg':
       return drawEggs(g);
     case 'wool':
@@ -315,7 +317,7 @@ export function drawSeedBag(g: G, cx: number, cy: number, size: number, crop: Cr
   g.fillRect(cx - 9 * s, cy - 12 * s, 18 * s, 3 * s);
   g.fillStyle(C.cream, 1);
   g.fillCircle(cx, cy + 5 * s, 9 * s);
-  const col: Record<CropKind, number> = { carrot: C.carrot, wheat: C.wheat, berry: C.berry, pumpkin: C.pumpkin };
+  const col: Record<CropKind, number> = { carrot: C.carrot, wheat: C.wheat, berry: C.berry, pumpkin: C.pumpkin, corn: C.corn };
   g.fillStyle(col[crop], 1);
   g.fillCircle(cx, cy + 5 * s, 5.5 * s);
   g.fillStyle(C.leaf, 1);

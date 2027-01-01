@@ -597,8 +597,8 @@ const STONE_LINE = 0xd8c8a8;
 const CARPET = 0xb8455a;
 const CARPET_LIGHT = 0xd8697c;
 
-export type CropKind = 'carrot' | 'berry' | 'pumpkin' | 'wheat';
-export const CROPS: CropKind[] = ['carrot', 'berry', 'pumpkin', 'wheat'];
+export type CropKind = 'carrot' | 'berry' | 'pumpkin' | 'wheat' | 'corn';
+export const CROPS: CropKind[] = ['carrot', 'berry', 'pumpkin', 'wheat', 'corn'];
 
 /** A crop in a field tile. Local (0,0) is the tile's top-left. Stage 0 seed, 1 sprout, 2 ripe. */
 export function drawCrop(g: G, kind: CropKind, stage: number, wet = false) {
@@ -655,6 +655,18 @@ export function drawCrop(g: G, kind: CropKind, stage: number, wet = false) {
       g.fillStyle(0x5b7a2a, 1);
       g.fillRoundedRect(cx - 2, cy - 14, 5, 8, 2);
       break;
+    case 'corn':
+      g.fillStyle(C.treeMid, 1);
+      g.fillRect(cx - 2, cy - 18, 4, 34);
+      g.fillStyle(C.leaf, 1);
+      g.fillTriangle(cx, cy + 12, cx - 18, cy - 6, cx, cy + 3);
+      g.fillTriangle(cx, cy + 12, cx + 18, cy - 6, cx, cy + 3);
+      g.fillStyle(C.wheatDark, 1);
+      g.fillTriangle(cx, cy - 14, cx - 6, cy - 23, cx - 1, cy - 23);
+      g.fillTriangle(cx, cy - 14, cx + 6, cy - 23, cx + 1, cy - 23);
+      drawCob(g, cx - 7, cy - 3, 21);
+      drawCob(g, cx + 7, cy + 2, 21);
+      break;
     case 'wheat':
       for (const dx of [-9, -3, 3, 9]) {
         g.fillStyle(C.wheatDark, 1);
@@ -663,6 +675,58 @@ export function drawCrop(g: G, kind: CropKind, stage: number, wet = false) {
         g.fillEllipse(cx + dx, cy - 10, 6, 14);
       }
       break;
+  }
+}
+
+/** One corn cob in its leaves, centred at (cx, cy), about `size` tall. */
+export function drawCob(g: G, cx: number, cy: number, size: number) {
+  const s = size / 40;
+  g.fillStyle(C.corn, 1);
+  g.fillEllipse(cx, cy - 4 * s, 15 * s, 31 * s);
+  g.fillStyle(C.cornDark, 1);
+  for (let r = 0; r < 5; r++) for (const dx of [-4, 0, 4]) g.fillCircle(cx + dx * s, cy + (-14 + r * 5 + (dx ? 1.5 : 0)) * s, 1.1 * s);
+  g.fillStyle(C.leaf, 1);
+  g.fillTriangle(cx - 12 * s, cy - 6 * s, cx + 1 * s, cy + 18 * s, cx - 5 * s, cy + 18 * s);
+  g.fillTriangle(cx + 12 * s, cy - 6 * s, cx - 1 * s, cy + 18 * s, cx + 5 * s, cy + 18 * s);
+  g.fillStyle(C.leafLight, 1);
+  g.fillEllipse(cx, cy + 13 * s, 13 * s, 12 * s);
+}
+
+/** The chickens' trough (left) and nest (right), two tiles wide. */
+export function drawTrough(g: G, state: 'hungry' | 'eating' | 'eggs', eggs: number) {
+  g.fillStyle(C.shadow, 0.16);
+  g.fillEllipse(T, T - 3, T * 1.95, T * 0.3);
+  // Wooden trough
+  g.fillStyle(C.trunk, 1);
+  g.fillRect(T * 0.14, T * 0.72, 5, T * 0.24);
+  g.fillRect(T * 0.8, T * 0.72, 5, T * 0.24);
+  g.fillStyle(C.woodDark, 1);
+  g.fillRoundedRect(T * 0.06, T * 0.42, T * 0.92, T * 0.2, 4);
+  if (state === 'eating') {
+    g.fillStyle(C.cornDark, 1);
+    g.fillEllipse(T * 0.52, T * 0.5, T * 0.78, T * 0.24);
+    g.fillStyle(C.corn, 1);
+    for (let i = 0; i < 14; i++) g.fillCircle(T * (0.2 + (i % 7) * 0.107), T * (0.43 + (i > 6 ? 0.08 : 0) + (i % 2) * 0.03), 3);
+  }
+  g.fillStyle(C.wood, 1);
+  g.fillRoundedRect(T * 0.06, T * 0.56, T * 0.92, T * 0.26, 4);
+  g.fillStyle(C.woodDark, 1);
+  g.fillRect(T * 0.1, T * 0.68, T * 0.84, 2);
+  // Straw nest
+  g.fillStyle(C.woodDark, 1);
+  g.fillEllipse(T * 1.5, T * 0.72, T * 0.86, T * 0.42);
+  g.fillStyle(C.strawLine, 1);
+  g.fillEllipse(T * 1.5, T * 0.66, T * 0.86, T * 0.4);
+  g.fillStyle(C.straw, 1);
+  g.fillEllipse(T * 1.5, T * 0.62, T * 0.66, T * 0.24);
+  if (state !== 'eggs') return;
+  for (let i = 0; i < eggs; i++) {
+    const x = T * 1.5 + (i - (eggs - 1) / 2) * T * 0.16;
+    const y = T * (i % 2 ? 0.5 : 0.56);
+    g.fillStyle(C.strawLine, 1);
+    g.fillEllipse(x, y, 12, 15);
+    g.fillStyle(i % 2 ? 0xf3dcc0 : 0xfffaf0, 1);
+    g.fillEllipse(x, y, 10, 13);
   }
 }
 
