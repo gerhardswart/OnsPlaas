@@ -132,6 +132,8 @@ export class FarmScene extends Phaser.Scene {
   /** Seconds since this farmer last moved (shy cats watch for it). */
   private still = 0;
   private near: Near | null = null;
+  /** What was open when the farmer set off walking: walking up to something else takes its place. */
+  private leaving: Near | null = null;
   /** Did the farmer walk in the last frame, and how long a walk to a cat has got nowhere. */
   private walked = false;
   private stuckT = 0;
@@ -218,6 +220,7 @@ export class FarmScene extends Phaser.Scene {
     this.stick = null;
     this.near = null;
     this.walked = false;
+    this.leaving = null;
     this.stuckT = 0;
     this.route = [];
 
@@ -720,16 +723,19 @@ export class FarmScene extends Phaser.Scene {
   private onTap(p: Phaser.Input.Pointer) {
     unlockAudio();
     if (this.ui.isPointerOverUI(p)) return;
+    if (this.tapThing(p.x, p.y)) return;
     const { x: wx, y: wy } = this.toWorld(p);
-    if (this.tapThing(wx, wy)) return;
     this.near = null;
     this.job = null;
     this.highlight.clear();
     this.setTarget(wx, wy);
   }
 
-  /** If there is something to use at this spot, walk over and use it. False on open ground. */
-  private tapThing(wx: number, wy: number) {
+  /** If there is something to use at this spot on the screen, walk over and use it. False on open ground. */
+  private tapThing(sx: number, sy: number) {
+    const { x: wx, y: wy } = this.cameras.main.getWorldPoint(sx, sy);
+    // Just missed a button: don't pick a cat that sits behind them
+    if (this.ui.isBetweenButtons(sx, sy) && this.cats?.catAt(wx, wy)) return true;
     const tx = Math.floor(wx / T);
     const ty = Math.floor(wy / T);
     // Cats and their gifts come first: they sit in front of everything else
@@ -798,8 +804,7 @@ export class FarmScene extends Phaser.Scene {
     this.stick = null;
     this.stickG.clear();
     if (!s.moved && this.time.now - s.t0 < TAP_MS && !this.ui.panelOpen && !this.switching) {
-      const w = this.cameras.main.getWorldPoint(s.sx, s.sy);
-      this.tapThing(w.x, w.y);
+      this.tapThing(s.sx, s.sy);
     }
   }
 
@@ -1397,12 +1402,17 @@ export class FarmScene extends Phaser.Scene {
 
   /** The farmer just stopped: if they walked up to a cat, the tool shed, Lord Snorbaard or the place of his build, its buttons appear. */
   private meetInFront() {
-    if (this.inWoods || this.near || this.job || this.ui.panelOpen || this.switching) return;
+    if (this.inWoods || (this.near && this.near !== this.leaving) || this.job || this.ui.panelOpen || this.switching) return;
     const { x, y, facing } = this.player;
     // Busy on the field with a tool in hand
     if (this.onFarm && store.tool && store.plot(Math.floor(x / T), Math.floor((y - 4) / T))) return;
     const cat = this.cats?.facedBy(x, y, facing);
-    if (cat) return this.meetCat(cat);
+    const open = this.near;
+    const meet = () => {
+      if (cat && !(open?.kind === 'cat' && open.id === cat)) this.meetCat(cat);
+    };
+    // A cat that came along by itself doesn't get in the way of a thing the farmer walked up to
+    if (cat && !this.cats!.comesAlong(cat)) return meet();
     const cur = currentBuild(store.s);
     const spots: { kind: 'build' | 'shed'; rect: Rect }[] = this.props.filter((p) => p.kind === 'shed' || p.kind === 'catlord' || (cur === 'palace' && p.kind === 'palacesite') || (cur === 'greenhouse' && p.kind === 'greenhouse')).map((p) => ({ kind: p.kind === 'shed' ? 'shed' : 'build', rect: this.rectOf(p) }));
     if (this.onFarm && cur === 'bridge') spots.push({ kind: 'build', rect: { x: BRIDGE.x * T, y: BRIDGE.y * T, w: T, h: T } });
@@ -1410,11 +1420,14 @@ export class FarmScene extends Phaser.Scene {
       const dx = Phaser.Math.Clamp(x, rect.x, rect.x + rect.w) - x;
       const dy = Phaser.Math.Clamp(y - T * 0.2, rect.y, rect.y + rect.h) - (y - T * 0.2);
       const d = Math.hypot(dx, dy);
-      if (d > REACH || (dx * facing.x + dy * facing.y) / (d || 1) < 0.5) continue;
+      // Right up against its front (d is 0) counts when facing up at it
+      if (d > REACH || (d ? (dx * facing.x + dy * facing.y) / d : -facing.y) < 0.5) continue;
+      if (open?.kind === kind && open.rect.x === rect.x && open.rect.y === rect.y) return;
       sfx.tap();
       this.near = { kind, rect };
       return;
     }
+    meet();
   }
 
   /** Open, place and close the buttons beside what the farmer stands by. */
@@ -1732,6 +1745,7 @@ export class FarmScene extends Phaser.Scene {
     for (const a of this.animals) this.updateAnimal(a, dt, !!eating);
     this.animalSounds(dt);
     this.still = len > 0 ? 0 : this.still + dt;
+    if (len > 0 && !this.walked) this.leaving = this.near;
     if (this.walked && len === 0) this.meetInFront();
     this.walked = len > 0;
     const gift = this.cats?.giftBy(this.player.x, this.player.y);
@@ -1743,7 +1757,7 @@ export class FarmScene extends Phaser.Scene {
       this.pickGift(gift);
     }
     this.updateNear();
-    this.cats?.update(dt, time, { x: this.player.x, y: this.player.y, still: this.still });
+    this.cats?.update(dt, time, { x: this.player.x, y: this.player.y, still: this.still, busy: !!this.near });
   }
 
   /** Now and then a chicken clucks or a sheep baas, when the farmer is near the pen. */
