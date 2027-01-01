@@ -47,6 +47,8 @@ function load(): Solo | null {
 }
 
 let solo: Solo | null = load();
+/** What was being baked when the page was closed. */
+const reopened = solo;
 /** Whether each step of the baking together earned its star, as far as this player saw it. */
 let liveWon: { id: string; step: number; stars: number; won: boolean[] } | null = null;
 
@@ -162,30 +164,29 @@ export const cooking = {
   },
 
   /**
-   * Out of the kitchen (or back after the page was closed) with something half done: there is no treat, and the
-   * ingredients go back in the storehouse, so nothing is wasted. Returns the recipe that was put away.
+   * Out of the kitchen with something half done: there is no treat, and the ingredients are used up. Only when the
+   * page was closed in the middle of it (a phone does that by itself) do they go back in the storehouse.
    */
-  putAway(): Recipe | null {
+  putAway(): 'used' | 'back' | null {
     const s = mySolo();
     if (!s) return null;
     save(null);
-    const r = recipeOf(s.treat);
-    store.putBack(r);
-    return r;
+    if (s !== reopened) return 'used';
+    store.putBack(recipeOf(s.treat));
+    return 'back';
   },
 
-  /** Walking out of a baking together: the others carry on. When the last one leaves, the
-   * ingredients go back, unless every step was done: then it is a treat. */
-  async leaveTogether(): Promise<Recipe | null> {
+  /** Walking out of a baking together: the others carry on. When the last one leaves it
+   * is over and the ingredients are used up, unless every step was done: then it is a treat. */
+  async leaveTogether(): Promise<'used' | null> {
     const t = liveCook();
     if (!t) return null;
     const r = RECIPES[t.cook.r] ?? RECIPES[0];
     const last = Object.keys(t.l.players).length === 1 && (await store.liveClaimReward());
     const ready = t.cook.step >= r.steps.length;
     if (last && ready) store.baked(r.treat, 1);
-    else if (last) store.putBack(r);
     await store.liveLeave();
-    return last && !ready ? r : null;
+    return last && !ready ? 'used' : null;
   },
 
   /** Hand the bowl to the next cook. Returns the session's cooking state after it, or null if it was already passed on. */

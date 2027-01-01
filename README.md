@@ -17,7 +17,7 @@ swipe in circles to keep it there, and now and then it has to turn the other way
 **Roll** the dough: swipe the pin up and down, and smooth out the paw prints a cat leaves. **Flip** pancakes: flick up,
 then catch them in the pan before Mielie does. **Bake** in the oven: tap the fire to blow on it and keep it warm, and take the treat out while it is golden. Food that falls is thrown again and a bowl that sinks is caught, so
 nothing can go wrong; few misses earn a star, and a star for every step bakes a second treat for free. Walking out halfway
-gives no treat: the ingredients go back to the storehouse. At the **decorating table** you draw with icing and drop berries on fish biscuits, a tart, a
+gives no treat, and the ingredients are used up (they only go back when the page was closed in the middle of it). At the **decorating table** you draw with icing and drop berries on fish biscuits, a tart, a
 fish cake or pancakes from the storehouse: no star and no clock, and the cat who gets it sees your design. Every three bakes leave plates
 at the **sink**: rub them clean and find one small ingredient under them (they never block baking). In the **cat café**
 your own cats order treats that were really baked: bring each one the right plate. It counts as feeding them, with one
