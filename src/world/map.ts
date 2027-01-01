@@ -74,11 +74,11 @@ export interface Prop {
 
 export const PROPS: Prop[] = [
   { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Kitchen: bake cat treats', note: 'Bake cat treats in Kitchen Rush.' },
-  { kind: 'shed', x: 3, y: 2, w: 2, h: 2, label: 'Seed shed', note: 'Pick which seeds to plant.' },
+  { kind: 'shed', x: 3, y: 3, w: 2, h: 2, label: 'Tool shed', note: 'Pick a seed, the watering can or the scythe.' },
   { kind: 'catlord', x: 10, y: 1, w: 2, h: 2, label: 'Lord Snorbaard', note: 'The Cat Lord. Tap to see what he wants built.' },
   { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse: project', note: 'A family project will repair this.' },
   { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Crop Swap', note: 'Ring the bell for Crop Swap.' },
-  { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
+  { kind: 'well', x: 6, y: 4, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'trough', x: 8, y: 13, w: 2, h: 1, label: 'Chicken food', note: 'Feed the chickens 4 corn, then find their eggs in the pen.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
   { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Die Bos', note: 'Follow the path left into the woods.', to: 'woods' },

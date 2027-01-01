@@ -91,7 +91,7 @@ type Job =
   | { kind: 'pen'; rect: Rect };
 
 /** What the farmer stands by: its buttons (a cat) or the build that Lord Snorbaard wants (him, or the place it goes) are shown beside it. */
-export type Near = { kind: 'cat'; id: CatId } | { kind: 'build'; rect: Rect };
+export type Near = { kind: 'cat'; id: CatId } | { kind: 'build' | 'shed'; rect: Rect };
 
 /** How far the farmer can step away from what they stand by before its buttons close. */
 const LEAVE = T * 2;
@@ -870,7 +870,7 @@ export class FarmScene extends Phaser.Scene {
     this.highlight.lineStyle(2.5, C.cream, 0.95);
     this.highlight.strokeRoundedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6);
     if (this.inReach(r)) this.doJob();
-    else if (job.kind === 'cat' || job.kind === 'gift' || (job.kind === 'prop' && job.prop.kind === 'catlord')) this.route = this.routeTo(r);
+    else if (job.kind === 'cat' || job.kind === 'gift' || (job.kind === 'prop' && ['catlord', 'shed', 'well'].includes(job.prop.kind))) this.route = this.routeTo(r);
   }
 
   private inReach(r: Rect, { x, y }: { x: number; y: number } = this.player) {
@@ -1395,7 +1395,7 @@ export class FarmScene extends Phaser.Scene {
     return { x: p.x * T, y: p.y * T, w: p.w * T, h: p.h * T };
   }
 
-  /** The farmer just stopped: if they walked up to a cat, Lord Snorbaard or the place of his build, its buttons appear. */
+  /** The farmer just stopped: if they walked up to a cat, the tool shed, Lord Snorbaard or the place of his build, its buttons appear. */
   private meetInFront() {
     if (this.inWoods || this.near || this.job || this.ui.panelOpen || this.switching) return;
     const { x, y, facing } = this.player;
@@ -1404,15 +1404,15 @@ export class FarmScene extends Phaser.Scene {
     const cat = this.cats?.facedBy(x, y, facing);
     if (cat) return this.meetCat(cat);
     const cur = currentBuild(store.s);
-    const spots = this.props.filter((p) => p.kind === 'catlord' || (cur === 'palace' && p.kind === 'palacesite') || (cur === 'greenhouse' && p.kind === 'greenhouse')).map((p) => this.rectOf(p));
-    if (this.onFarm && cur === 'bridge') spots.push({ x: BRIDGE.x * T, y: BRIDGE.y * T, w: T, h: T });
-    for (const rect of spots) {
+    const spots: { kind: 'build' | 'shed'; rect: Rect }[] = this.props.filter((p) => p.kind === 'shed' || p.kind === 'catlord' || (cur === 'palace' && p.kind === 'palacesite') || (cur === 'greenhouse' && p.kind === 'greenhouse')).map((p) => ({ kind: p.kind === 'shed' ? 'shed' : 'build', rect: this.rectOf(p) }));
+    if (this.onFarm && cur === 'bridge') spots.push({ kind: 'build', rect: { x: BRIDGE.x * T, y: BRIDGE.y * T, w: T, h: T } });
+    for (const { kind, rect } of spots) {
       const dx = Phaser.Math.Clamp(x, rect.x, rect.x + rect.w) - x;
       const dy = Phaser.Math.Clamp(y - T * 0.2, rect.y, rect.y + rect.h) - (y - T * 0.2);
       const d = Math.hypot(dx, dy);
       if (d > REACH || (dx * facing.x + dy * facing.y) / (d || 1) < 0.5) continue;
       sfx.tap();
-      this.near = { kind: 'build', rect };
+      this.near = { kind, rect };
       return;
     }
   }
@@ -1463,7 +1463,8 @@ export class FarmScene extends Phaser.Scene {
     sfx.tap();
     switch (p.kind) {
       case 'shed':
-        return this.ui.openSeeds();
+        this.near = { kind: 'shed', rect: this.rectOf(p) };
+        return;
       case 'well':
         return this.fillCan(p, true);
       case 'trough':

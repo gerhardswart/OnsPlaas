@@ -21,8 +21,6 @@ export interface CatDef {
   name: string;
   coat: CatCoat;
   personality: Personality;
-  /** Something worth knowing about looking after it, shown when a farmer stands by it. */
-  tip?: string;
   fav: TreatKind;
   /** Where it likes to be (tiles). It naps here and wanders close by. */
   home: { x: number; y: number };
@@ -63,7 +61,6 @@ export const CATS: CatDef[] = [
     name: 'Skaduwee',
     coat: { body: 0x3a3440, dark: 0x25212a, belly: 0x4a4352, eye: 0xf2d43b, pattern: 'plain' },
     personality: 'shy',
-    tip: 'Stand still and it comes closer',
     fav: 'custard',
     home: { x: 5.2, y: 17.6 },
     pace: 1,
@@ -73,7 +70,6 @@ export const CATS: CatDef[] = [
     name: 'Hertog',
     coat: { body: 0x9aa3ad, dark: 0x6d7682, belly: 0xffffff, eye: 0x7fc6a4, pattern: 'bib' },
     personality: 'proud',
-    tip: 'Only that cheers it up a lot',
     fav: 'fishcake',
     home: { x: 20.5, y: 11.4 },
     pace: 1,
