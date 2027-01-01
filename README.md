@@ -15,7 +15,7 @@ are fine, they just wait.
 
 **New: Egg Hunt** (in place of Animal Round-up). Once the chickens have been fed and have laid, tap the pen or the nest
 and find the 8 eggs. Hens sit on eggs until you walk up to them, and bumping into a sheep makes you drop an egg, which
-rolls away unbroken. Easy, Normal and Tricky change how much the animals get in the way. Finding the last egg also brings
+rolls away unbroken. Easy, Normal and Tricky (Menu → Settings → Difficulty) change how much the animals get in the way. Finding the last egg also brings
 2 wool. Each meal gives its eggs once: eggs nobody found stay in the pen for the next hunt.
 
 **New: the farm cats.** The game is now about keeping the farm cats happy. Mielie (lazy, naps in the sun),
@@ -82,7 +82,7 @@ its loot lands once, and Christoffel's defeat sends everyone in the woods home t
 music with birdsong, a livelier tune once Christoffel is awake, and little monster sounds.
 
 Phase 3 added Harvest Rush (now replaced by Crop Swap), Kitchen Rush, Animal Round-up (now replaced by Egg Hunt), family projects (the bridge and
-the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined
+the greenhouse) and Easy/Normal/Tricky (chosen in Menu → Settings → Difficulty, for all games). Phase 2 made it one shared farm per family, joined
 with a 6-letter code.
 
 Firebase setup for the shared farm: see [docs/firebase-setup.md](docs/firebase-setup.md).

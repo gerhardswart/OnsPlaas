@@ -4,25 +4,15 @@ import { button, text, u } from '../ui';
 import { itemIcon } from '../art/icons';
 import { ItemId, itemName } from '../game/items';
 import { store } from '../game/store';
-import { settings, saveSettings, Difficulty } from '../settings';
 import { sfx } from '../sfx';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { LiveGame, LiveState, playerOrder } from '../net/live';
 
 /** Shared pieces for the mini games: top bar, how-to card, reward card and leaving. */
 
-export const DIFF_ORDER: Difficulty[] = ['easy', 'normal', 'tricky'];
-export const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', tricky: 'Tricky' };
-
-/** Done on the left, the player's own difficulty on the right. `canChange` says whether a change restarts now. */
-export function topBar(scene: Phaser.Scene, onDone: () => void, canChange: () => boolean) {
-  const W = scene.scale.width;
+/** Done on the left. How hard the games are is chosen in Menu, Settings, not here. */
+export function topBar(scene: Phaser.Scene, onDone: () => void) {
   button(scene, u(12) + u(55), u(12) + u(25), 'Done', onDone, { w: 110, size: 16, fill: C.cream, color: hex(C.ink) }).setDepth(50);
-  button(scene, W - u(12) - u(75), u(12) + u(25), DIFF_NAME[settings.difficulty], () => {
-    settings.difficulty = DIFF_ORDER[(DIFF_ORDER.indexOf(settings.difficulty) + 1) % DIFF_ORDER.length];
-    saveSettings(settings);
-    if (canChange()) scene.scene.restart();
-  }, { w: 150, size: 16, fill: C.cream, color: hex(C.ink) }).setDepth(50);
 }
 
 /** A cream card in the middle of the screen. Returns its objects so they can be removed later. */

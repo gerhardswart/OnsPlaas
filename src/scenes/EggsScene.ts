@@ -171,7 +171,7 @@ export class EggsScene extends Phaser.Scene {
     this.spawnEggs(store.eggsLeft(), true);
 
     this.status = text(this, W / 2, u(90), '', 19, hex(C.ink), 700).setDepth(9000);
-    topBar(this, () => this.finish(true), () => this.phase === 'ready' && !this.together?.active);
+    topBar(this, () => this.finish(true));
     restartOnResize(this, () => this.phase === 'ready' && !this.together?.active);
     // Walk the same way as on the farm: tap a spot, or the joystick circle (the player's choice)
     this.stick = new Joystick(this);

@@ -5,7 +5,7 @@ import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { itemIcon } from '../art/icons';
 import { loadLook } from '../save';
 import { store } from '../game/store';
-import { settings, saveSettings, Difficulty } from '../settings';
+import { settings, Difficulty } from '../settings';
 import { sfx, unlockAudio } from '../sfx';
 import { canPlayTogether, Together, togetherResult } from './mini';
 import { LiveState, playerOrder } from '../net/live';
@@ -15,12 +15,11 @@ const CONTEST = 120;
 
 type Phase = 'ready' | 'waiting' | 'bite' | 'reel' | 'result';
 
-const LEVELS: Record<Difficulty, { zone: number; fishSpeed: number; biteWindow: number; drain: number; label: string }> = {
-  easy: { zone: 0.38, fishSpeed: 0.35, biteWindow: 2.2, drain: 0.12, label: 'Easy' },
-  normal: { zone: 0.28, fishSpeed: 0.55, biteWindow: 1.6, drain: 0.2, label: 'Normal' },
-  tricky: { zone: 0.2, fishSpeed: 0.8, biteWindow: 1.1, drain: 0.28, label: 'Tricky' },
+const LEVELS: Record<Difficulty, { zone: number; fishSpeed: number; biteWindow: number; drain: number }> = {
+  easy: { zone: 0.38, fishSpeed: 0.35, biteWindow: 2.2, drain: 0.12 },
+  normal: { zone: 0.28, fishSpeed: 0.55, biteWindow: 1.6, drain: 0.2 },
+  tricky: { zone: 0.2, fishSpeed: 0.8, biteWindow: 1.1, drain: 0.28 },
 };
-const ORDER: Difficulty[] = ['easy', 'normal', 'tricky'];
 
 /**
  * Fishing mini game. Cast, wait for the splash, tap when the bobber dips,
@@ -151,12 +150,6 @@ export class FishingScene extends Phaser.Scene {
 
     // Top bar
     button(this, u(12) + u(55), u(12) + u(25), 'Done', () => this.exit(), { w: 110, size: 16, fill: C.cream, color: hex(C.ink) }).setDepth(10);
-    const diff = button(this, W - u(12) - u(75), u(12) + u(25), this.level.label, () => {
-      settings.difficulty = ORDER[(ORDER.indexOf(settings.difficulty) + 1) % ORDER.length];
-      saveSettings(settings);
-      if ((this.phase === 'ready' || this.phase === 'result') && !this.together?.active) this.scene.restart();
-    }, { w: 150, size: 16, fill: C.cream, color: hex(C.ink) }).setDepth(10);
-    void diff;
 
     this.board = text(this, W / 2, u(96), '', 16, hex(C.ink), 700).setDepth(9);
     this.board.setBackgroundColor('#fff3c4').setPadding(u(10), u(5), u(10), u(5));
