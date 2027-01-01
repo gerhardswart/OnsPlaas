@@ -5,6 +5,9 @@
 import { TILE as T } from '../config';
 import { PEN, PROPS } from './map';
 
+const TROUGH = PROPS.find((p) => p.kind === 'trough')!;
+const BELL = PROPS.find((p) => p.kind === 'bell')!;
+
 export interface Box {
   x0: number;
   y0: number;
@@ -25,28 +28,31 @@ const tiles = (t: { x: number; y: number; w: number; h: number }, side: number, 
   y1: (t.y + t.h) * T + up,
 });
 
-/** The farm pen for such a body. */
-export const penBox = (side: number, up: number, down: number) => tiles(PEN, side, up, down);
-
-/** What to walk around at the farm pen: the pen itself first, then the tree against its right side and the bell beyond it. */
+/**
+ * What to walk around at the farm pen: the pen itself first, then the chickens' trough against its top fence,
+ * the tree against its right side and the bell beyond it.
+ */
 export const penWalls = (side: number, up: number, down: number) => [
-  penBox(side, up, down),
+  tiles(PEN, side, up, down),
+  tiles(TROUGH, side, up, down),
   tiles({ x: PEN.x + PEN.w, y: PEN.y + PEN.h - 1, w: 1, h: 1 }, side, up, down),
-  tiles(PROPS.find((p) => p.kind === 'bell')!, side, up, down),
+  tiles(BELL, side, up, down),
 ];
 
-/** The spots to walk by when going around the farm pen (clear of the tree on its right side). */
+/** The spots to walk by when going around the farm pen (clear of the trough above it and the tree on its right), and around the bell. */
 export const PEN_CORNERS: Spot[] = [
-  { x: (PEN.x - 0.5) * T, y: (PEN.y - 0.5) * T },
-  { x: (PEN.x + PEN.w + 1.5) * T, y: (PEN.y - 0.5) * T },
+  { x: (PEN.x - 0.5) * T, y: (PEN.y - 1.5) * T },
+  { x: (PEN.x + PEN.w + 1.5) * T, y: (PEN.y - 1.5) * T },
   { x: (PEN.x + PEN.w + 1.5) * T, y: (PEN.y + PEN.h + 0.5) * T },
   { x: (PEN.x - 0.5) * T, y: (PEN.y + PEN.h + 0.5) * T },
+  { x: (BELL.x + 1.5) * T, y: (BELL.y - 0.5) * T },
+  { x: (BELL.x + 1.5) * T, y: (BELL.y + 1.5) * T },
 ];
 
-export const inBox = (b: Box, x: number, y: number) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1;
+const inBox = (b: Box, x: number, y: number) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1;
 
-/** A spot inside the box moves to just outside its nearest side. Any other spot stays as it is. */
-export function outOf(b: Box, x: number, y: number): Spot {
+/** A spot inside the pen (the first box) moves to just outside its nearest side. Any other spot stays as it is. */
+export function outOfPen([b, trough]: Box[], x: number, y: number): Spot {
   if (!inBox(b, x, y)) return { x, y };
   const left = x - b.x0;
   const right = b.x1 - x;
@@ -55,8 +61,16 @@ export function outOf(b: Box, x: number, y: number): Spot {
   const near = Math.min(left, right, top, bottom);
   if (near === left) return { x: b.x0 - 0.5, y };
   if (near === right) return { x: b.x1 + 0.5, y };
-  if (near === top) return { x, y: b.y0 - 0.5 };
+  // The trough stands against the top fence: go to the far side of it
+  if (near === top) return { x, y: (x > trough.x0 && x < trough.x1 ? trough.y0 : b.y0) - 0.5 };
   return { x, y: b.y1 + 0.5 };
+}
+
+/** A spot by the pen's fence that the trough or the tree takes up moves to a free one beside it, still at the fence. */
+export function atFence([, trough, tree]: Box[], { x, y }: Spot): [number, number] {
+  if (inBox(tree, x, y)) return [x, tree.y0 - 0.5];
+  if (!inBox(trough, x, y)) return [x, y];
+  return [x - trough.x0 < trough.x1 - x ? trough.x0 - 0.5 : trough.x1 + 0.5, y];
 }
 
 /** Does the straight line between two spots go through the box? */

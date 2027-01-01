@@ -4,7 +4,7 @@ import { Baked, bake } from '../art/bake';
 import { drawCat, drawGift, drawSulkCloud, drawPurrHeart, CatPose } from '../art/cats';
 import { CatId, catDef, CatDef } from '../game/cats';
 import { isSolid, Ground } from '../world/map';
-import { headFor, outOf, penBox, penWalls, PEN_CORNERS } from '../world/around';
+import { headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
 import { store } from '../game/store';
 import { giftReady } from '../game/state';
 import { TREATS } from '../game/items';
@@ -14,7 +14,6 @@ const BOX = { x: -T, y: -T * 1.5, w: T * 2, h: T * 2 };
 const WALK = T * 0.9;
 const RUN = T * 1.7;
 /** The pen and its fence, for a cat's paws (see `solidAt`). */
-const PEN_BOX = penBox(8, 4, -4);
 const PEN_WALLS = penWalls(8, 4, -4);
 
 interface CatView {
@@ -262,7 +261,7 @@ export class FarmCats {
       v.walkT = 0;
       return;
     }
-    const end = outOf(PEN_BOX, v.to.x, v.to.y);
+    const end = outOfPen(PEN_WALLS, v.to.x, v.to.y);
     if (Math.hypot(end.x - v.x, end.y - v.y) < 2) {
       v.to = null;
       return;

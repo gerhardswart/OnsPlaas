@@ -39,6 +39,17 @@ export interface FarmState {
   fishCaught: number;
   /** Family projects: what has been given so far, and when each was finished. */
   projects: Partial<Record<ProjectId, ProjectState>>;
+  /** The chickens' last meal, until its eggs are picked up. Left out while the trough is empty. */
+  hens?: { at: number; n: number };
+}
+
+/**
+ * How corn is kept on the shared farm. A phone still on a version from before corn throws away crops and items
+ * it does not know whenever it changes the farm, but leaves parts like this one alone.
+ */
+interface SavedCorn {
+  n?: number;
+  plots?: Record<string, { stage?: 0 | 1 | 2; wateredAt?: number | null }>;
 }
 
 export interface ProjectState {
@@ -48,6 +59,11 @@ export interface ProjectState {
 }
 
 export const WATER_MAX = 8;
+
+/** The chickens in the pen. Each eats one corn and lays one egg for it. */
+export const HENS = 4;
+/** How long after a meal the eggs are ready (ms). */
+export const LAY_MS = 3 * 60 * 1000;
 
 export const plotKey = (x: number, y: number) => `${x},${y}`;
 
@@ -145,12 +161,21 @@ export function normalise(raw: unknown): FarmState | null {
     s.cats[def.id] = cs;
   }
   settleCats(s, Date.now());
+  const corn = (raw as { corn?: SavedCorn }).corn;
+  delete (s as { corn?: unknown }).corn;
+  if (typeof corn?.n === 'number' && corn.n > 0) s.store.corn += corn.n;
+  // The chickens' meal
+  const hens = r.hens;
+  delete s.hens;
+  if (typeof hens?.at === 'number' && typeof hens.n === 'number' && hens.n > 0) s.hens = { at: hens.at, n: Math.min(HENS, hens.n) };
   // Only keep plots that still exist on the map
   for (const k of Object.keys(s.plots)) {
     const p = r.plots?.[k];
     const crop = p?.crop ?? null;
     if (p && (crop === null || crop in CROP_DEFS)) s.plots[k] = { crop, stage: crop ? (p.stage ?? 0) : 0, wateredAt: p.wateredAt ?? null };
     else if (r.plots) s.plots[k] = { crop: null, stage: 0, wateredAt: null };
+    const c = corn?.plots?.[k];
+    if (c && !s.plots[k].crop) s.plots[k] = { crop: 'corn', stage: c.stage ?? 0, wateredAt: c.wateredAt ?? null };
   }
   if (!(s.seed in CROP_DEFS)) s.seed = 'carrot';
   // Firebase drops empty objects and zeros, so rebuild projects carefully.
@@ -199,6 +224,32 @@ export function harvestOn(s: FarmState, x: number, y: number) {
   p.crop = null;
   p.stage = 0;
   p.wateredAt = null;
+  return n;
+}
+
+// ---------- Chickens ----------
+
+/** What the chickens are up to: waiting for corn, eating, or done with eggs in the nest. */
+export function hensNow(s: FarmState, now: number): 'hungry' | 'eating' | 'eggs' {
+  if (!s.hens) return 'hungry';
+  return now - s.hens.at >= LAY_MS ? 'eggs' : 'eating';
+}
+
+/** Put corn in the empty trough, one for each chicken (or as many as there are). Returns how many. */
+export function feedHensOn(s: FarmState, now: number) {
+  const n = Math.min(HENS, s.store.corn);
+  if (s.hens || n <= 0) return 0;
+  s.store.corn -= n;
+  s.hens = { at: now, n };
+  return n;
+}
+
+/** Pick up the eggs from the nest. Returns how many. */
+export function takeEggsOn(s: FarmState, now: number) {
+  if (!s.hens || hensNow(s, now) !== 'eggs') return 0;
+  const n = s.hens.n;
+  addItemOn(s, 'egg', n);
+  delete s.hens;
   return n;
 }
 
@@ -386,5 +437,15 @@ export function sharedOf(s: FarmState) {
   const { seed: _seed, water: _water, ...shared } = s;
   void _seed;
   void _water;
-  return JSON.parse(JSON.stringify(shared)) as Omit<FarmState, 'seed' | 'water'>;
+  const out = JSON.parse(JSON.stringify(shared)) as Omit<FarmState, 'seed' | 'water'> & { corn?: SavedCorn };
+  // Corn goes in its own part (see SavedCorn); normalise puts it back
+  const plots: NonNullable<SavedCorn['plots']> = {};
+  for (const [k, p] of Object.entries(out.plots)) {
+    if (p.crop !== 'corn') continue;
+    plots[k] = { stage: p.stage, wateredAt: p.wateredAt };
+    out.plots[k] = { crop: null, stage: 0, wateredAt: null };
+  }
+  out.corn = { n: out.store.corn, plots };
+  out.store.corn = 0;
+  return out;
 }

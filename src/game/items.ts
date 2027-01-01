@@ -1,5 +1,5 @@
 /** Everything that can sit in the family storehouse. */
-export type CropKind = 'carrot' | 'wheat' | 'berry' | 'pumpkin';
+export type CropKind = 'carrot' | 'wheat' | 'berry' | 'pumpkin' | 'corn';
 /** Cat treats, baked in the farmhouse kitchen. */
 export type TreatKind = 'biscuit' | 'crunchy' | 'tart' | 'puree' | 'custard' | 'fishcake';
 /** Building materials, dropped by the monsters of Die Bos. */
@@ -11,7 +11,7 @@ export const isTreat = (id: string): id is TreatKind => (TREATS as string[]).inc
 
 export const MATERIALS: MaterialKind[] = ['bark', 'prickle', 'fluff', 'pebble', 'bell'];
 
-export const ITEM_IDS: ItemId[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'fish', 'goldfish', 'egg', 'wool', ...TREATS, ...MATERIALS];
+export const ITEM_IDS: ItemId[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'corn', 'fish', 'goldfish', 'egg', 'wool', ...TREATS, ...MATERIALS];
 
 /** The old kitchen meals, and the treat each one turns into in an older save. */
 export const OLD_MEALS: Record<string, TreatKind> = { bread: 'biscuit', stew: 'crunchy', soup: 'puree', pie: 'tart' };
@@ -21,6 +21,7 @@ export const ITEM_NAMES: Record<ItemId, { one: string; many: string }> = {
   wheat: { one: 'wheat', many: 'wheat' },
   berry: { one: 'berry basket', many: 'berry baskets' },
   pumpkin: { one: 'pumpkin', many: 'pumpkins' },
+  corn: { one: 'corn', many: 'corn' },
   fish: { one: 'fish', many: 'fish' },
   goldfish: { one: 'golden fish', many: 'golden fish' },
   egg: { one: 'egg', many: 'eggs' },
@@ -58,9 +59,11 @@ export const CROP_DEFS: Record<CropKind, CropDef> = {
   wheat: { kind: 'wheat', name: 'Wheat', stageSec: 150, yield: 3 },
   berry: { kind: 'berry', name: 'Berries', stageSec: 300, yield: 3 },
   pumpkin: { kind: 'pumpkin', name: 'Pumpkin', stageSec: 600, yield: 1 },
+  // One plant feeds all the chickens
+  corn: { kind: 'corn', name: 'Corn', stageSec: 120, yield: 4 },
 };
 
-export const SEED_ORDER: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin'];
+export const SEED_ORDER: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'corn'];
 
 /** A kitchen step. Chop: tap the board. Stir: draw circles in the bowl. Bake: stop the dial in the gold part. */
 export type CookStep = 'chop' | 'stir' | 'bake';
