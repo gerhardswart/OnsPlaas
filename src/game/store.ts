@@ -701,7 +701,7 @@ class Store extends Phaser.Events.EventEmitter {
     if (s) this.event(`decorated a ${itemName(treat, 1)}`);
   }
 
-  /** A recipe that was not finished: its ingredients go back. (Not with addItems, which counts a fish as caught.) */
+  /** A recipe that never got going: its ingredients go back. (Not with addItems, which counts a fish as caught.) */
   putBack(r: Recipe) {
     this.apply((f) => {
       for (const [id, n] of Object.entries(r.need) as [ItemId, number][]) f.store[id] += n;

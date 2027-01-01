@@ -9,7 +9,7 @@ import { WoodsMonsters, Mob } from './woodsMonsters';
 import { WildsNet } from '../net/wilds';
 import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
-import { CookStep, itemName, ItemId, Recipe, RECIPES, TREATS, TreatKind } from '../game/items';
+import { CookStep, itemName, ItemId, RECIPES, TREATS, TreatKind } from '../game/items';
 import { Design, unpackDesign } from '../game/icing';
 import { drawIcing, drawTop } from '../art/icing';
 import { atFence, headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
@@ -1217,12 +1217,12 @@ export class FarmScene extends Phaser.Scene {
     return b?.mine && STEPS[b.step].place === p.kind ? { kind: 'step', step: b.step, rect: this.rectOf(p) } : null;
   }
 
-  /** Anywhere but the kitchen with something half baked (walked out, or the page was closed): the ingredients go back. */
+  /** Anywhere but the kitchen with something half baked (walked out, or the page was closed): there is no treat. */
   private leaveBaking() {
     store.carrying = null;
     cooking.fresh = null;
-    const tell = (r: Recipe | null) => {
-      if (r) this.time.delayedCall(900, () => this.toast('Ingredients put back', this.player.x, this.player.y - T * 1.1));
+    const tell = (r: 'used' | 'back' | null) => {
+      if (r) this.time.delayedCall(900, () => this.toast(r === 'back' ? 'Ingredients put back' : 'Not finished: ingredients used up', this.player.x, this.player.y - T * 1.1));
     };
     tell(cooking.putAway());
     void cooking.leaveTogether().then((r) => this.scene.isActive() && tell(r));
