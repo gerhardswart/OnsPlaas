@@ -1,14 +1,39 @@
 /**
- * Notice when a new version of Ons Plaas has been deployed and refresh the game gently.
+ * Notice when a new version of Ons Plaas has been released and refresh the game gently.
  *
- * Each release writes its version number and a line on what is new into version.json. A running game checks that file now and then
- * (every few minutes, when it opens, and whenever the player comes back to the tab or the phone goes online).
- * When that version is higher than this one (never for an older one), a small notice slides in
- * at the top with a big "Refresh" button. The game never refreshes by itself: the player chooses when.
+ * Each release writes its version number and a line on what is new into version.json. A running
+ * game checks that file when it opens, every few minutes, and whenever the player comes back to the
+ * tab or the phone goes online. When that version is higher than this one (never for an older one),
+ * a small notice slides in at the top with a big "Refresh" button. The game never refreshes by
+ * itself: the player chooses when.
+ *
+ * Refresh first fetches the whole new version. If that fails, the game just keeps running.
  * The farm lives in Firebase, so a refresh never loses farm progress.
  */
 
 const CHECK_EVERY_MS = 5 * 60 * 1000;
+const GIVE_UP_MS = 60 * 1000;
+
+export type UpdateStatus = 'idle' | 'checking' | 'current' | 'getting' | 'check-failed' | 'get-failed';
+
+/** What the game knows about updates. `latest` stays set until the update is in, or is withdrawn. */
+export const updates = {
+  status: 'idle' as UpdateStatus,
+  latest: null as { version: string; notes: string } | null,
+  lastChecked: 0,
+};
+
+const listeners = new Set<() => void>();
+/** Call `fn` whenever `updates` changes. Returns a function that stops it. */
+export function onUpdates(fn: () => void) {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+function change(next: Partial<typeof updates>) {
+  Object.assign(updates, next);
+  drawNotice();
+  listeners.forEach((fn) => fn());
+}
 
 /** True when version `a` is higher than `b` ("1.10.0" is higher than "1.9.0"). */
 export function isNewer(a: string, b: string) {
@@ -18,42 +43,80 @@ export function isNewer(a: string, b: string) {
   return false;
 }
 
-export function watchForUpdates() {
-  if (!import.meta.env.PROD) return;
-
-  let newVersion = false;
-  let checking = false;
-
-  const check = async () => {
-    if (newVersion || checking || !navigator.onLine) return;
-    checking = true;
-    try {
-      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
-      if (res.ok) {
-        const { version, notes } = (await res.json()) as { version?: string; notes?: string };
-        if (version && isNewer(version, __VERSION__)) {
-          newVersion = true;
-          showNotice(version, notes ?? '');
-        }
-      }
-    } catch {
-      /* offline or the host is busy: try again later */
-    } finally {
-      checking = false;
-    }
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') check();
-  });
-  window.addEventListener('online', check);
-  setInterval(check, CHECK_EVERY_MS);
-  check();
+/** Ask the host which version is live. */
+export async function checkForUpdates() {
+  if (updates.status === 'checking' || updates.status === 'getting') return;
+  change({ status: 'checking' });
+  try {
+    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(GIVE_UP_MS) });
+    if (!res.ok) throw new Error(String(res.status));
+    const { version, notes } = (await res.json()) as { version?: string; notes?: string };
+    if (!version) throw new Error('no version');
+    change({ status: 'current', lastChecked: Date.now(), latest: isNewer(version, __VERSION__) ? { version, notes: notes ?? '' } : null });
+  } catch {
+    // Offline or the host is busy. A new version seen earlier is still waiting.
+    change({ status: 'check-failed' });
+  }
 }
 
-function showNotice(version: string, notes: string) {
-  if (document.getElementById('update-notice')) return;
+/** Fetch the whole new version, and only then reload into it. */
+export async function applyUpdate() {
+  if (!updates.latest || updates.status === 'getting') return;
+  change({ status: 'getting' });
+  try {
+    const signal = AbortSignal.timeout(GIVE_UP_MS);
+    const page = await fetch('./', { cache: 'no-cache', signal });
+    const html = await page.text();
+    const version = html.match(/name="ons-plaas-version" content="([\d.]+)"/)?.[1];
+    if (!page.ok || !version || !isNewer(version, __VERSION__)) throw new Error('not there yet');
+    // The service worker saves these, so the reload opens straight away.
+    const files = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map((m) => m[1]);
+    await Promise.all(
+      files.map(async (f) => {
+        const res = await fetch(f, { signal });
+        if (!res.ok) throw new Error(String(res.status));
+        await res.arrayBuffer();
+      }),
+    );
+    location.reload();
+  } catch {
+    change({ status: 'get-failed' });
+  }
+}
+
+export function watchForUpdates() {
+  if (!import.meta.env.PROD) return;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdates();
+  });
+  window.addEventListener('online', checkForUpdates);
+  setInterval(checkForUpdates, CHECK_EVERY_MS);
+  checkForUpdates();
+}
+
+/** The version whose notice the player put away with ✕. */
+let putAway = '';
+
+/** Show, change or remove the notice at the top, to match `updates`. */
+function drawNotice() {
+  const { latest, status } = updates;
+  let box = document.getElementById('update-notice');
+  if (!latest || latest.version === putAway) {
+    box?.remove();
+    return;
+  }
+  box ??= makeNotice();
+  box.querySelector('b')!.textContent = latest.version;
+  box.querySelector('small')!.textContent = status === 'get-failed' ? 'Could not get it. You can keep playing.' : latest.notes;
+  const go = box.querySelector<HTMLButtonElement>('.go')!;
+  go.textContent = status === 'getting' ? 'Getting it…' : 'Refresh ↻';
+  go.disabled = status === 'getting';
+}
+
+function makeNotice() {
+  document.getElementById('update-notice-css')?.remove();
   const style = document.createElement('style');
+  style.id = 'update-notice-css';
   style.textContent = `
     #update-notice { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); z-index: 30;
       transform: translate(-50%, -150%); transition: transform 0.35s ease-out;
@@ -76,17 +139,17 @@ function showNotice(version: string, notes: string) {
   box.innerHTML = `<span>🌱 New version <b></b><small></small></span>
     <button class="go" type="button">Refresh ↻</button>
     <button class="later" type="button" aria-label="Later">✕</button>`;
-  box.querySelector('b')!.textContent = version;
-  box.querySelector('small')!.textContent = notes;
   // Keep taps on the notice away from the game underneath.
   for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'mousedown']) {
     box.addEventListener(ev, (e) => e.stopPropagation());
   }
-  box.querySelector('.go')!.addEventListener('click', () => location.reload());
+  box.querySelector('.go')!.addEventListener('click', () => void applyUpdate());
   box.querySelector('.later')!.addEventListener('click', () => {
+    putAway = updates.latest?.version ?? '';
     box.classList.remove('show');
-    setTimeout(() => box.remove(), 400);
+    setTimeout(drawNotice, 400);
   });
   document.body.appendChild(box);
   requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('show')));
+  return box;
 }
