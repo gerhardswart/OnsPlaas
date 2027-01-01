@@ -16,7 +16,8 @@ through it (6, 9 or 12 cuts; leave the ball of wool alone). **Spin** at the righ
 swipe in circles to keep it there, and now and then it has to turn the other way (6, 9 or 12 circles; 1, 2 or 4 turns).
 **Bake** in the oven: tap the fire to blow on it and keep it warm, and take the treat out while it is golden. Food that falls is thrown again and a bowl that sinks is caught, so
 nothing can go wrong; few misses earn a star, and a star for every step bakes a second treat for free. Walking out halfway
-still gives the treat. Baking together goes in turns, and everyone else walks around the kitchen and sees how far it is.
+still gives the treat. At the **decorating table** you draw with icing and drop berries on fish biscuits, a tart or a
+fish cake from the storehouse: no star and no clock, and the cat who gets it sees your design. Baking together goes in turns, and everyone else walks around the kitchen and sees how far it is.
 
 **New: a daily cat reminder.** Menu → Settings → **Cat reminder** chooses Morning (8:00), Afternoon (16:00), Evening
 (18:00) or Off. Once a day the phone shows a notification, also when the game is closed, unless that player already
@@ -166,7 +167,7 @@ src/
   game/cooking.ts    the recipe that is being baked now, alone or together
   game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
-                     Fishing, CropSwap, Kitchen (each step is its own file: chopping.ts, spinning.ts, ovenWatch.ts), Eggs (shared pieces in mini.ts)
+                     Fishing, CropSwap, Kitchen (each step is its own file: chopping.ts, spinning.ts, ovenWatch.ts), Decorate, Eggs (shared pieces in mini.ts)
   sfx.ts             small synthesised sound effects
   net/firebase.ts    Firebase settings and anonymous sign-in
   net/remote.ts      the shared farm, noticeboard and members in the Realtime Database

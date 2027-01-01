@@ -7,6 +7,7 @@ import {
   FarmState,
   petOn,
   feedOn,
+  decorateOn,
   pickGiftOn,
   giftReady,
   moodOf,
@@ -688,6 +689,13 @@ class Store extends Phaser.Events.EventEmitter {
     });
     if (r) caredForCat();
     return r as ReturnType<typeof petOn>;
+  }
+
+  /** Keep a design in icing (game/icing.ts) on a treat in the storehouse. */
+  decorate(treat: TreatKind, s: string) {
+    const by = this.remote ? this.me().name : '';
+    this.apply((f) => decorateOn(f, treat, { s, by }));
+    if (s) this.event(`decorated a ${itemName(treat, 1)}`);
   }
 
   /** Give a cat a treat from the storehouse. */

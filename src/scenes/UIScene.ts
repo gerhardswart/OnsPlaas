@@ -725,7 +725,7 @@ export class UIScene extends Phaser.Scene {
     const sig = this.nearSig(near);
     if (this.nearParts?.sig !== sig) {
       this.dropNear();
-      const parts = near.kind === 'cat' ? this.catButtons(near.id) : near.kind === 'shed' ? this.shedButtons() : near.kind === 'book' ? this.recipeCard() : near.kind === 'step' ? this.stepButton(near.step) : this.buildBubble();
+      const parts = near.kind === 'cat' ? this.catButtons(near.id) : near.kind === 'shed' ? this.shedButtons() : near.kind === 'book' ? this.recipeCard() : near.kind === 'step' ? this.stepButton(near.step) : near.kind === 'deco' ? this.stepButton('deco') : this.buildBubble();
       parts.tag.setDepth(21);
       parts.box.setDepth(20);
       this.nearParts = { ...parts, sig };
@@ -765,6 +765,7 @@ export class UIScene extends Phaser.Scene {
       return `${size}|${near.id}|${store.mood(near.id)}|${wait > 0 ? mins(wait) : ''}|${TREATS.map((t) => s.store[t]).join()}`;
     }
     if (near.kind === 'book') return `${size}|book|${this.bakeTogether}|${canPlayTogether()}|${ITEM_IDS.map((id) => s.store[id]).join()}`;
+    if (near.kind === 'deco') return `${size}|deco`;
     if (near.kind === 'step') return `${size}|${near.step}`;
     if (near.kind === 'shed') return `${size}|shed|${store.tool}|${s.seed}|${s.water}`;
     const cur = currentBuild(s);
@@ -863,6 +864,7 @@ export class UIScene extends Phaser.Scene {
         sfx.meow();
         if (res.fav) sfx.purr();
         this.cheer(id);
+        if (res.deco) (this.scene.get('Farm') as FarmScene).showDesign(id, t, res.deco);
         this.say(res.fav ? `${def.name} loves it! ${MOODS[res.mood]} · +${res.purrs} purrs` : `${def.name} feels ${MOODS[res.mood]} · +${res.purrs} purr`);
       });
       const pic = itemIcon(this, t, b.x, b.y, u(36));
@@ -937,8 +939,8 @@ export class UIScene extends Phaser.Scene {
     return { tag: this.add.container(0, 0), box, w: rows[0].length * cw, h: rows.length * ch };
   }
 
-  /** At a table or the oven in the kitchen: one round button to do the next step there. */
-  private stepButton(step: CookStep) {
+  /** At a table or the oven in the kitchen: one round button to do the next step there, or to decorate. */
+  private stepButton(step: CookStep | 'deco') {
     const box = this.add.container(0, 0);
     const r = u(31);
     const g = this.add.graphics();
@@ -960,6 +962,12 @@ export class UIScene extends Phaser.Scene {
       g.strokePath();
       g.fillStyle(C.cream, 1);
       g.fillCircle(Math.cos(2.2) * u(15), r + Math.sin(2.2) * u(15), u(6));
+    } else if (step === 'deco') {
+      // A piping bag with a dot of icing
+      g.fillStyle(C.cream, 1);
+      g.fillPoints([[-4, -17], [16, -6], [-8, 11], [-12, 8]].map(([x, y]) => ({ x: u(x), y: r + u(y) })) as Phaser.Math.Vector2[], true);
+      g.fillStyle(0xf07fb0, 1);
+      g.fillCircle(-u(13), r + u(14), u(5));
     } else {
       // A flame
       g.fillStyle(C.fireLight, 1);
@@ -968,13 +976,15 @@ export class UIScene extends Phaser.Scene {
       g.fillStyle(C.roof, 1);
       g.fillCircle(0, r + u(9), u(6));
     }
-    const t = text(this, 0, r * 2 + u(14), STEPS[step].button, 15, hex(C.cream), 700);
+    const t = text(this, 0, r * 2 + u(14), step === 'deco' ? 'Decorate' : STEPS[step].button, 15, hex(C.cream), 700);
     t.setStroke(hex(0x3a2a1a), u(4));
     const hit = this.add.zone(0, r, u(70), u(70)).setInteractive({ useHandCursor: true });
     hit.on('pointerup', () => {
       unlockAudio();
       sfx.tap();
-      (this.scene.get('Farm') as FarmScene).goMini('Kitchen', { step: true });
+      const farm = this.scene.get('Farm') as FarmScene;
+      if (step === 'deco') farm.goMini('Decorate');
+      else farm.goMini('Kitchen', { step: true });
     });
     box.add([g, t, hit]);
     return { tag: this.add.container(0, 0), box, w: u(70), h: u(92) };

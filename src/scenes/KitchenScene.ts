@@ -304,7 +304,10 @@ export class KitchenScene extends Phaser.Scene {
     const won = [...cooking.won(), star];
     const last = cooking.stepDone(star);
     const out = last ? cooking.finish(won.every(Boolean)) : null;
-    if (out) store.addItem(out.recipe.treat, out.n);
+    if (out) {
+      store.addItem(out.recipe.treat, out.n);
+      cooking.isOut(out.recipe.treat);
+    }
     this.time.delayedCall(1100, () => {
       if (!out) return leave(this);
       this.tidy();
@@ -350,6 +353,7 @@ export class KitchenScene extends Phaser.Scene {
     this.chef.place(this.stage).pose('happy');
     const c = cook ?? l.cook;
     const r = RECIPES[c?.r ?? 0] ?? RECIPES[0];
+    cooking.isOut(r.treat);
     const stars = Math.min(c?.stars ?? 0, r.steps.length);
     const perfect = stars >= r.steps.length;
     togetherResult(

@@ -177,6 +177,11 @@ export class FarmCats {
   }
 
   /** Make a cat stop and look at the farmer for a moment (after a pet or a treat). */
+  /** Where a cat is now. */
+  at(id: CatId) {
+    return this.views.find((v) => v.id === id) ?? null;
+  }
+
   greet(id: CatId, fx: number) {
     const v = this.views.find((x) => x.id === id);
     if (!v) return;

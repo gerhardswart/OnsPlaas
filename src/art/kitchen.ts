@@ -433,8 +433,9 @@ export function drawKitchenProp(g: G, p: Prop) {
       return;
     }
     case 'choptable':
+    case 'decotable':
     case 'mixtable': {
-      const x = p.kind === 'choptable' ? 14 : w - 134;
+      const x = p.kind !== 'mixtable' ? 14 : w - 134;
       const y = 8;
       g.fillEllipse(x + 60, h - 6, 128, 14);
       g.fillStyle(C.woodDark, 1);
@@ -455,6 +456,23 @@ export function drawKitchenProp(g: G, p: Prop) {
         g.fillRoundedRect(cx + 1, cy - 5, 25, 9, 3);
         g.fillStyle(C.ink, 1);
         g.fillRoundedRect(cx + 25, cy - 4, 14, 6, 2);
+      } else if (p.kind === 'decotable') {
+        g.fillStyle(C.white, 1);
+        g.fillEllipse(cx - 28, cy, 50, 32);
+        g.fillStyle(0xe3a85c, 1);
+        g.fillEllipse(cx - 28, cy - 2, 38, 24);
+        g.fillStyle(0xf5a9b8, 1);
+        g.fillEllipse(cx - 28, cy - 3, 29, 17);
+        drawPaw(g, cx - 28, cy - 3, 14, C.cream);
+        [0xf07fb0, 0x4aa3cf, C.corn].forEach((c, i) => {
+          const jx = cx + 8 + i * 16;
+          g.fillStyle(C.glass, 1);
+          g.fillRoundedRect(jx, cy - 12, 13, 22, 3);
+          g.fillStyle(c, 1);
+          g.fillRoundedRect(jx + 1.5, cy - 4, 10, 12, 2);
+          g.fillStyle(C.wood, 1);
+          g.fillRoundedRect(jx + 1, cy - 15, 11, 5, 1.5);
+        });
       } else {
         g.fillStyle(0xc8553d, 1);
         g.fillEllipse(cx, cy + 2, 56, 18);

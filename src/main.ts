@@ -6,6 +6,7 @@ import { FarmScene } from './scenes/FarmScene';
 import { UIScene } from './scenes/UIScene';
 import { CropSwapScene } from './scenes/CropSwapScene';
 import { KitchenScene } from './scenes/KitchenScene';
+import { DecorateScene } from './scenes/DecorateScene';
 import { EggsScene } from './scenes/EggsScene';
 import { FishingScene } from './scenes/FishingScene';
 import { registerServiceWorker } from './pwa';
@@ -36,7 +37,7 @@ async function start() {
       zoom: 1 / DPR,
     },
     input: { activePointers: 3 },
-    scene: [BootScene, TitleScene, FarmScene, UIScene, FishingScene, CropSwapScene, KitchenScene, EggsScene],
+    scene: [BootScene, TitleScene, FarmScene, UIScene, FishingScene, CropSwapScene, KitchenScene, DecorateScene, EggsScene],
   });
 
   // Handy for testing from the browser console: onsPlaas.store.s shows the farm.

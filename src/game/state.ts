@@ -1,5 +1,6 @@
 import { CropKind, CROP_DEFS, ITEM_IDS, ItemId, OLD_MEALS, TreatKind, isTreat } from './items';
 import { CATS, CatId, catDef, STARTER_CATS, MOOD_MAX, MOOD_STEP_MS, HAPPY, OKAY, PET_MS, GIFT_MS, GIFTS, GIFT_COUNT } from './cats';
+import { Design, DECORATE, DESIGN_MAX, readDesigns } from './icing';
 import { FIELD, MEADOW_FIELD, Unlocks } from '../world/map';
 import { GREENHOUSE_SPEED, PROJECTS, ProjectId, projectDef, POST_PACE, PALACE_PACE } from './projects';
 
@@ -46,6 +47,8 @@ export interface FarmState {
    * rebuilds `hens` from the parts it knows, which would bring found eggs back.
    */
   found?: { at: number; n: number };
+  /** The newest design in icing for each kind of treat (game/icing.ts). The next cat to get that treat sees it. */
+  deco?: Partial<Record<TreatKind, Design>>;
 }
 
 /**
@@ -204,6 +207,8 @@ export function normalise(raw: unknown): FarmState | null {
     projects[def.id] = typeof v.done === 'number' ? { got, done: v.done } : { got };
   }
   s.projects = projects;
+  s.deco = readDesigns(r.deco);
+  if (!s.deco) delete s.deco;
   return s;
 }
 
@@ -355,7 +360,7 @@ export function treatLift(id: CatId, treat: TreatKind) {
   return fav ? 2 : 1;
 }
 
-export type FeedResult = { mood: number; purrs: number; fav: boolean } | null;
+export type FeedResult = { mood: number; purrs: number; fav: boolean; deco?: Design } | null;
 
 /** Give a cat a treat from the storehouse. A favourite treat counts double. */
 export function feedOn(s: FarmState, id: CatId, treat: TreatKind, now: number): FeedResult {
@@ -367,11 +372,23 @@ export function feedOn(s: FarmState, id: CatId, treat: TreatKind, now: number): 
   // A proud cat only lets its favourite lift it above Okay
   if (def.personality === 'proud' && !fav) after = Math.max(before, Math.min(after, OKAY));
   s.store[treat] -= 1;
+  // The decorated one goes first
+  const deco = s.deco?.[treat];
+  if (deco) delete s.deco![treat];
   setMood(s, id, after, now);
   const purrs = fav ? 2 : 1;
   s.purrs += purrs;
   finishReadyOn(s, now);
-  return { mood: after, purrs, fav };
+  return { mood: after, purrs, fav, ...(deco && { deco }) };
+}
+
+/** Put a design on a treat in the storehouse. An empty one takes the icing off again. */
+export function decorateOn(s: FarmState, treat: TreatKind, design: Design) {
+  if (!DECORATE.includes(treat) || (s.store[treat] ?? 0) <= 0 || design.s.length > DESIGN_MAX) return false;
+  const deco = (s.deco ??= {});
+  if (design.s) deco[treat] = design;
+  else delete deco[treat];
+  return true;
 }
 
 /** Is a gift waiting by this cat? */
