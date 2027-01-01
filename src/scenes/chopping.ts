@@ -314,6 +314,7 @@ export class Chopping implements StepGame {
     this.cuts++;
     sfx.slice(this.cuts);
     this.halves(f, angle);
+    f.img.destroy(); // the halves take its place
     this.showBowl();
     if (this.cuts >= this.L.cuts) {
       this.over = true;
