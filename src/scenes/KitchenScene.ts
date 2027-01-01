@@ -192,7 +192,7 @@ export class KitchenScene extends Phaser.Scene {
   /** Put back the ingredients of a baking together that never started. */
   private refund() {
     if (!this.paid) return;
-    store.addItems(this.paid.need);
+    store.putBack(this.paid);
     this.paid = null;
   }
 

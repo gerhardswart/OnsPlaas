@@ -162,23 +162,30 @@ export const cooking = {
   },
 
   /**
-   * Out of the kitchen (or back after the page was closed) with something half done: it still becomes a treat,
-   * so nothing is ever wasted. Returns the treat, already in the storehouse.
+   * Out of the kitchen (or back after the page was closed) with something half done: there is no treat, and the
+   * ingredients go back in the storehouse, so nothing is wasted. Returns the recipe that was put away.
    */
-  putAway(): ItemId | null {
-    const done = this.finish(false);
-    if (!done) return null;
-    store.baked(done.recipe.treat, 1);
-    return done.recipe.treat;
+  putAway(): Recipe | null {
+    const s = mySolo();
+    if (!s) return null;
+    save(null);
+    const r = recipeOf(s.treat);
+    store.putBack(r);
+    return r;
   },
 
-  /** Walking out of a baking together: the others carry on. The last one to leave still gets the treat. */
-  async leaveTogether() {
+  /** Walking out of a baking together: the others carry on. When the last one leaves, the
+   * ingredients go back, unless every step was done: then it is a treat. */
+  async leaveTogether(): Promise<Recipe | null> {
     const t = liveCook();
-    if (!t) return;
+    if (!t) return null;
     const r = RECIPES[t.cook.r] ?? RECIPES[0];
-    if (Object.keys(t.l.players).length === 1 && (await store.liveClaimReward())) store.baked(r.treat, 1);
+    const last = Object.keys(t.l.players).length === 1 && (await store.liveClaimReward());
+    const ready = t.cook.step >= r.steps.length;
+    if (last && ready) store.baked(r.treat, 1);
+    else if (last) store.putBack(r);
     await store.liveLeave();
+    return last && !ready ? r : null;
   },
 
   /** Hand the bowl to the next cook. Returns the session's cooking state after it, or null if it was already passed on. */
