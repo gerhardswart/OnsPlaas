@@ -233,6 +233,8 @@ export const sfx = {
   otherWay: () => { tone(880, 0.12, 'triangle', 0.06); tone(587, 0.2, 'triangle', 0.06, 0.12); },
   /** The ball of wool bounces off. */
   boing: () => { tone(190, 0.16, 'triangle', 0.07, 0, 420); tone(420, 0.2, 'triangle', 0.045, 0.14, 210); },
+  /** A puff of air on the fire. */
+  blow: () => puff(700, 0.28, 0.1),
   caw: () => { tone(300, 0.12, 'sawtooth', 0.03, 0, 220); tone(280, 0.12, 'sawtooth', 0.03, 0.14, 200); },
   shoo: () => tone(700, 0.12, 'triangle', 0.05, 0, 1100),
   swish: () => tone(1200, 0.12, 'triangle', 0.035, 0, 300),

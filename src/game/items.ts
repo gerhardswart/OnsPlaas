@@ -68,7 +68,7 @@ export const SEED_ORDER: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'c
 /** Food that can fly through the kitchen to be chopped. */
 export type CutFood = 'carrot' | 'berry' | 'pumpkin' | 'goldfish';
 
-/** A kitchen step. Chop: swipe through the food Koekie throws. Stir: swipe in circles to keep the bowl in the air. Bake: stop the dial in the gold part. */
+/** A kitchen step. Chop: swipe through the food Koekie throws. Stir: swipe in circles to keep the bowl in the air. Bake: keep the fire warm and take the treat out when it is golden. */
 export type CookStep = 'chop' | 'stir' | 'bake';
 
 export interface Recipe {

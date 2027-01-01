@@ -14,7 +14,7 @@ from place to place: Koekie (in a chef's hat) runs ahead, and a bubble with a pi
 and a round button opens that step up close. **Chop** at the left table: Koekie throws the food in the air and you swipe
 through it (6, 9 or 12 cuts; leave the ball of wool alone). **Spin** at the right table: Koekie throws the bowl up and you
 swipe in circles to keep it there, and now and then it has to turn the other way (6, 9 or 12 circles; 1, 2 or 4 turns).
-**Bake** in the oven: stop the needle on the gold part. Food that falls is thrown again and a bowl that sinks is caught, so
+**Bake** in the oven: tap the fire to blow on it and keep it warm, and take the treat out while it is golden. Food that falls is thrown again and a bowl that sinks is caught, so
 nothing can go wrong; few misses earn a star, and a star for every step bakes a second treat for free. Walking out halfway
 still gives the treat. Baking together goes in turns, and everyone else walks around the kitchen and sees how far it is.
 
@@ -166,7 +166,7 @@ src/
   game/cooking.ts    the recipe that is being baked now, alone or together
   game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
-                     Fishing, CropSwap, Kitchen (with chopping.ts and spinning.ts), Eggs (shared pieces in mini.ts)
+                     Fishing, CropSwap, Kitchen (each step is its own file: chopping.ts, spinning.ts, ovenWatch.ts), Eggs (shared pieces in mini.ts)
   sfx.ts             small synthesised sound effects
   net/firebase.ts    Firebase settings and anonymous sign-in
   net/remote.ts      the shared farm, noticeboard and members in the Realtime Database

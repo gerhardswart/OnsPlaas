@@ -35,7 +35,7 @@ export const KOEKIE_HOME = { x: ROOM.x + 4.1, y: ROOM.y + 4 };
 export const STEPS: Record<CookStep, { place: Prop['kind']; koekie: { x: number; y: number }; name: string; button: string; help: string }> = {
   chop: { place: 'choptable', koekie: { x: ROOM.x + 3.45, y: ROOM.y + 7.6 }, name: 'Chop', button: 'Chop', help: 'Swipe to chop!' },
   stir: { place: 'mixtable', koekie: { x: ROOM.x + 5.55, y: ROOM.y + 7.6 }, name: 'Stir', button: 'Spin', help: 'Swipe in circles!' },
-  bake: { place: 'oven', koekie: { x: ROOM.x + 5.5, y: ROOM.y + 3.7 }, name: 'Bake', button: 'Bake', help: 'Stop on the gold part!' },
+  bake: { place: 'oven', koekie: { x: ROOM.x + 5.5, y: ROOM.y + 3.7 }, name: 'Bake', button: 'Bake', help: 'Tap the fire to keep it warm!' },
 };
 
 export function buildKitchen(): Ground[][] {
