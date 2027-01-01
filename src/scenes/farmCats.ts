@@ -4,6 +4,7 @@ import { Baked, bake } from '../art/bake';
 import { drawCat, drawGift, drawSulkCloud, drawPurrHeart, CatPose } from '../art/cats';
 import { CatId, catDef, CatDef } from '../game/cats';
 import { isSolid, Ground } from '../world/map';
+import { headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
 import { store } from '../game/store';
 import { giftReady } from '../game/state';
 import { TREATS } from '../game/items';
@@ -12,6 +13,8 @@ const T = TILE;
 const BOX = { x: -T, y: -T * 1.5, w: T * 2, h: T * 2 };
 const WALK = T * 0.9;
 const RUN = T * 1.7;
+/** The pen and its fence, for a cat's paws (see `solidAt`). */
+const PEN_WALLS = penWalls(8, 4, -4);
 
 interface CatView {
   id: CatId;
@@ -258,13 +261,16 @@ export class FarmCats {
       v.walkT = 0;
       return;
     }
-    const dx = v.to.x - v.x;
-    const dy = v.to.y - v.y;
-    const d = Math.hypot(dx, dy);
-    if (d < 2) {
+    const end = outOfPen(PEN_WALLS, v.to.x, v.to.y);
+    if (Math.hypot(end.x - v.x, end.y - v.y) < 2) {
       v.to = null;
       return;
     }
+    // Straight there, or around the animal pen when it is in the way
+    const to = headFor(PEN_WALLS, PEN_CORNERS, v.x, v.y, end);
+    const dx = to.x - v.x;
+    const dy = to.y - v.y;
+    const d = Math.hypot(dx, dy) || 1;
     const step = Math.min(d, v.speed * dt);
     const nx = v.x + (dx / d) * step;
     const ny = v.y + (dy / d) * step;

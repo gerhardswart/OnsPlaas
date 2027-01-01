@@ -4,7 +4,7 @@
  * Ground tiles:
  *   T tree (blocks)      . grass             f grass with flowers
  *   P field soil         = path              w pond water (blocks)
- *   r river (blocks)     m locked meadow     N animal pen floor
+ *   r river (blocks)     m locked meadow     N animal pen (fenced, blocks)
  *   # building footprint (blocks)
  *   b broken bridge (blocks until repaired, later in the game)
  * In the woods (world/woods.ts) there is also:
@@ -212,7 +212,7 @@ export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }
   return g;
 }
 
-const SOLID = new Set<Ground>(['T', 'w', 'r', '#', 'b', 'B', 'R', 'H']);
+const SOLID = new Set<Ground>(['T', 'w', 'r', '#', 'b', 'B', 'R', 'H', 'N']);
 
 export function isSolid(g: Ground[][], tx: number, ty: number) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;

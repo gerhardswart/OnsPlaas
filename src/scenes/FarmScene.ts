@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { TILE, WALK_SPEED, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
-import { drawGround, drawWoodsGround, drawPalaceGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep, drawTrough, drawCob } from '../art/world';
+import { drawGround, drawWoodsGround, drawPalaceGround, drawPenFence, drawPenFront, drawTree, drawProp, drawCrop, drawChicken, drawSheep, drawTrough, drawCob } from '../art/world';
 import { drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
 import { WEAPONS, WeaponKind, isWeapon, ARROW_SPEED } from '../game/weapons';
 import { WoodsMonsters, Mob } from './woodsMonsters';
@@ -10,6 +10,7 @@ import { WildsNet } from '../net/wilds';
 import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { itemName, ItemId } from '../game/items';
+import { atFence, headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
 import { WATER_MAX } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
@@ -59,6 +60,8 @@ interface Target {
 
 const T = TILE;
 const RADIUS = T * 0.28;
+/** The pen and its fence, for a farmer's feet (see `blocked`). */
+const PEN_WALLS = penWalls(RADIUS, RADIUS * 0.6, RADIUS * 0.4);
 /** The joystick circle, in CSS pixels: its size, the wiggle it ignores, and how long a press still counts as a tap. */
 const STICK_R = 54;
 const STICK_DEAD = 8;
@@ -397,6 +400,8 @@ export class FarmScene extends Phaser.Scene {
   private buildFarmBits() {
     const pen = { x: (PEN.x - 1) * T, y: (PEN.y - 1) * T, w: (PEN.w + 2) * T, h: (PEN.h + 2) * T };
     baked(this, 'penFence', pen, this.res, drawPenFence).setDepth(PEN.y * T + 2);
+    // The front fence stands in front of the animals
+    baked(this, 'penFront', pen, this.res, drawPenFront).setDepth((PEN.y + PEN.h) * T);
 
     for (let i = 0; i < 6; i++) {
       this.animals.push({
@@ -500,8 +505,8 @@ export class FarmScene extends Phaser.Scene {
       const scarf = SCARVES[m.scarf] ?? SCARVES[0];
       const look = `${m.critter}|${m.scarf}|${m.name}`;
       const o = this.others.get(m.uid);
-      const tx = m.pos!.x * T;
-      const ty = m.pos!.y * T;
+      // A copy of the game from before the fence was solid can still share a spot inside the pen
+      const { x: tx, y: ty } = this.aroundPen(m.pos!.x * T, m.pos!.y * T);
       if (!o) {
         const sprite = new CritterSprite(this, tx, ty, crit, scarf, T * 1.15);
         const tag = this.makeTag(m);
@@ -567,15 +572,17 @@ export class FarmScene extends Phaser.Scene {
   private updateOthers(dt: number) {
     for (const o of this.others.values()) {
       const sp = o.sprite;
-      const dx = o.tx - sp.x;
-      const dy = o.ty - sp.y;
+      const far = Math.hypot(o.tx - sp.x, o.ty - sp.y);
+      const to = this.onFarm ? headFor(PEN_WALLS, PEN_CORNERS, sp.x, sp.y, { x: o.tx, y: o.ty }) : { x: o.tx, y: o.ty };
+      const dx = to.x - sp.x;
+      const dy = to.y - sp.y;
       const d = Math.hypot(dx, dy);
       let mx = 0;
       let my = 0;
-      if (d > T * 5) {
+      if (far > T * 5) {
         sp.x = o.tx; // far behind (for example after a pause): jump there
         sp.y = o.ty;
-      } else if (d > 2) {
+      } else if (far > 2 && d > 0) {
         // A little faster than walking, so they catch up between updates.
         const step = Math.min(d, WALK_SPEED * T * 1.25 * dt);
         mx = dx / d;
@@ -823,7 +830,8 @@ export class FarmScene extends Phaser.Scene {
       const dx = this.player.x - px;
       const dy = this.player.y - py;
       const d = Math.hypot(dx, dy) || 1;
-      this.setTarget(px + (dx / d) * T * 0.55, py + (dy / d) * T * 0.55);
+      const spot = { x: px + (dx / d) * T * 0.55, y: py + (dy / d) * T * 0.55 };
+      this.setTarget(...(job.kind === 'pen' ? atFence(PEN_WALLS, spot) : ([spot.x, spot.y] as const)));
     }
     this.highlight.clear();
     this.highlight.lineStyle(2.5, C.cream, 0.95);
@@ -873,7 +881,7 @@ export class FarmScene extends Phaser.Scene {
     const hy = Math.floor((this.player.y - 4) / T);
     if (store.plot(hx, hy)) return this.usePlot(hx, hy);
     if (this.ground[ty]?.[tx] === 'w') return this.goMini('Fishing');
-    if (this.ground[ty]?.[tx] === 'N' || this.ground[hy]?.[hx] === 'N') return this.goMini('Roundup');
+    if (this.ground[ty]?.[tx] === 'N') return this.goMini('Roundup');
   }
 
   /** Draw the seed bag or watering can in the farmer's hand, on the side they face. */
@@ -1401,7 +1409,13 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
-  private setTarget(x: number, y: number) {
+  /** On the farm, a spot inside the pen moves to just outside its fence. */
+  private aroundPen(x: number, y: number) {
+    return this.onFarm ? outOfPen(PEN_WALLS, x, y) : { x, y };
+  }
+
+  private setTarget(wx: number, wy: number) {
+    const { x, y } = this.aroundPen(wx, wy);
     this.target = { x, y };
     this.marker.clear();
     this.marker.lineStyle(2, C.cream, 0.9);
@@ -1487,8 +1501,10 @@ export class FarmScene extends Phaser.Scene {
         this.marker.clear();
         if (this.job) this.doJob();
       } else {
-        dx = tx / d;
-        dy = ty / d;
+        // Straight there, or around the animal pen when it is in the way
+        const to = this.onFarm ? headFor(PEN_WALLS, PEN_CORNERS, this.player.x, this.player.y, this.target) : this.target;
+        dx = to.x - this.player.x;
+        dy = to.y - this.player.y;
       }
     }
     const len = Math.hypot(dx, dy);
@@ -1596,8 +1612,8 @@ export class FarmScene extends Phaser.Scene {
         a.wait = near ? 1.5 + Math.random() * 3 : d / pace;
       }
     }
-    const minX = (PEN.x + 0.4) * T;
-    const maxX = (PEN.x + PEN.w - 0.4) * T;
+    const minX = (PEN.x + 0.5) * T;
+    const maxX = (PEN.x + PEN.w - 0.5) * T;
     const minY = (PEN.y + 0.6) * T;
     const maxY = (PEN.y + PEN.h - 0.2) * T;
     a.x += a.vx * dt;

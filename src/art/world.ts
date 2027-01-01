@@ -110,7 +110,7 @@ export function drawGround(g: G, ground: Ground[][]) {
   void RIVER_X;
 }
 
-/** Fence around the animal pen, with a gate gap at the top right. */
+/** Fence around the back and sides of the animal pen, with a closed gate at the top right. */
 export function drawPenFence(g: G) {
   const x0 = PEN.x * T, y0 = PEN.y * T, x1 = (PEN.x + PEN.w) * T, y1 = (PEN.y + PEN.h) * T;
   g.fillStyle(C.woodDark, 1);
@@ -125,7 +125,6 @@ export function drawPenFence(g: G) {
   const gate0 = x1 - T * 1.6, gate1 = x1 - T * 0.6;
   rail(x0, y0, gate0, y0);
   rail(gate1, y0, x1, y0);
-  rail(x0, y1, x1, y1);
   rail(x0, y0, x0, y1);
   rail(x1, y0, x1, y1);
   g.fillStyle(C.wood, 1);
@@ -133,14 +132,28 @@ export function drawPenFence(g: G) {
   for (let x = x0; x <= x1 + 1; x += T) {
     if (x > gate0 + 1 && x < gate1 - 1) continue;
     post(x, y0);
-    post(x, y1);
   }
+  // The gate: lighter planks with a slanted brace, shut so nobody gets in or out
+  g.fillRect(gate0, y0 - 9, gate1 - gate0, 4);
+  g.fillRect(gate0, y0 - 18, gate1 - gate0, 4);
+  g.lineStyle(3, C.wood, 1);
+  g.lineBetween(gate0 + 4, y0 - 7, gate1 - 4, y0 - 16);
   post(gate0, y0);
   post(gate1, y0);
   for (let y = y0 + T; y < y1; y += T) {
     post(x0, y);
     post(x1, y);
   }
+}
+
+/** The front of the pen's fence, apart from the rest so it is drawn in front of the animals. */
+export function drawPenFront(g: G) {
+  const x0 = PEN.x * T, x1 = (PEN.x + PEN.w) * T, y1 = (PEN.y + PEN.h) * T;
+  g.fillStyle(C.woodDark, 1);
+  g.fillRect(x0, y1 - 8, x1 - x0, 3);
+  g.fillRect(x0, y1 - 16, x1 - x0, 3);
+  g.fillStyle(C.wood, 1);
+  for (let x = x0; x <= x1 + 1; x += T) g.fillRoundedRect(x - 3, y1 - 22, 6, 22, 2);
 }
 
 /** A tree whose trunk base is at local (T/2, T). */
