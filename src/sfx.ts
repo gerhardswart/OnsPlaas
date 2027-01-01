@@ -110,7 +110,7 @@ function pour(dur: number) {
   }
 }
 
-// ---------- Music: the farm and Die Bos ----------
+// ---------- Music: the farm and the Forest ----------
 
 /** Notes of a calm minor pentatonic scale (A minor), from low to high. */
 const SCALE = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25];

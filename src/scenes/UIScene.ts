@@ -1360,13 +1360,13 @@ function mins(ms: number) {
 /** Where a family member is, in the family panel. */
 /** Things to do in the kitchen that are not a step of a recipe. */
 const EXTRAS = { deco: { button: 'Decorate', scene: 'Decorate' }, wash: { button: 'Wash up', scene: 'Wash' }, cafe: { button: 'Café', scene: 'Cafe' } } as const;
-const WHERE = { farm: 'on the farm now', woods: 'in Die Bos now', palace: 'at the palace now', kitchen: 'in the kitchen now' } as const;
+const WHERE = { farm: 'on the farm now', woods: 'in the Forest now', palace: 'at the palace now', kitchen: 'in the kitchen now' } as const;
 
 /** Where to find an item the storehouse has none of. */
 function whereFrom(id: ItemId) {
-  if (id === 'bark') return 'Bark comes from Knorstomp in Die Bos';
-  if (id === 'prickle') return 'Prickles come from Doringbol in Die Bos';
-  if (id === 'fluff') return 'Thistle fluff comes from Distelspringer in Die Bos';
+  if (id === 'bark') return 'Bark comes from Knorstomp in the Forest';
+  if (id === 'prickle') return 'Prickles come from Doringbol in the Forest';
+  if (id === 'fluff') return 'Thistle fluff comes from Distelspringer in the Forest';
   if (id === 'pebble') return 'Shiny pebbles: monsters drop them now and then, and happy cats bring some';
   if (id === 'bell') return 'Beat Christoffel in Die Grot for the Golden bell';
   if (id === 'egg') return 'Feed the chickens 4 corn, then find their eggs in the pen';

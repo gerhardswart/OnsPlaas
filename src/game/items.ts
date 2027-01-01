@@ -2,7 +2,7 @@
 export type CropKind = 'carrot' | 'wheat' | 'berry' | 'pumpkin' | 'corn';
 /** Cat treats, baked in the farmhouse kitchen. */
 export type TreatKind = 'biscuit' | 'crunchy' | 'tart' | 'puree' | 'custard' | 'fishcake' | 'pancake';
-/** Building materials, dropped by the monsters of Die Bos. */
+/** Building materials, dropped by the monsters of the Forest. */
 export type MaterialKind = 'bark' | 'prickle' | 'fluff' | 'pebble' | 'bell';
 export type ItemId = CropKind | 'fish' | 'goldfish' | 'egg' | 'wool' | TreatKind | MaterialKind;
 

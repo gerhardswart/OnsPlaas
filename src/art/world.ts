@@ -453,7 +453,7 @@ export function drawProp(g: G, p: Prop, repaired = false) {
   }
 }
 
-/** Draw the ground of Die Bos: woods floor, the camp's grass, moss, paths, bushes and rocks. */
+/** Draw the ground of the Forest: woods floor, the camp's grass, moss, paths, bushes and rocks. */
 export function drawWoodsGround(g: G, ground: Ground[][]) {
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {

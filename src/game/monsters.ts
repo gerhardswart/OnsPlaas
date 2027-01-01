@@ -1,11 +1,15 @@
 /**
- * The monsters of Die Bos. Cute and a bit grumpy: when beaten they poof into leaves
+ * The monsters of the Forest. Cute and a bit grumpy: when beaten they poof into leaves
  * and leave something for the family storehouse. Numbers are in tiles and seconds.
  */
 import type { Difficulty } from '../settings';
 import type { ItemId } from './items';
+import { Ground, MAP_W, MAP_H } from '../world/map';
+import { CAMP, reachable } from '../world/woods';
+import { seeded } from '../net/live';
 
 export type MobKind = 'doringbol' | 'distelspringer' | 'knorstomp' | 'christoffel';
+type SmallKind = Exclude<MobKind, 'christoffel'>;
 
 export interface MobDef {
   name: string;
@@ -42,32 +46,73 @@ export function tuned(kind: MobKind, diff: Difficulty): MobDef {
   return { ...d, speed: d.speed * f.speed, notice: d.notice * f.notice, hp: Math.max(1, Math.round(d.hp * f.hp)), bump };
 }
 
-/** Where each round's monsters live (tiles). Easy uses the first 8, other levels all 12. */
-export const SPAWNS: { kind: MobKind; x: number; y: number }[] = [
-  { kind: 'doringbol', x: 17.5, y: 10.5 },
-  { kind: 'doringbol', x: 11.5, y: 8.5 },
-  { kind: 'distelspringer', x: 16.5, y: 14.5 },
-  { kind: 'knorstomp', x: 9.5, y: 3.5 },
-  { kind: 'doringbol', x: 7.5, y: 11.5 },
-  { kind: 'distelspringer', x: 19.5, y: 4.5 },
-  { kind: 'doringbol', x: 4.5, y: 15.5 },
-  { kind: 'knorstomp', x: 15.5, y: 17.5 },
-  { kind: 'distelspringer', x: 3.5, y: 9.5 },
-  { kind: 'doringbol', x: 18.5, y: 16.5 },
-  { kind: 'knorstomp', x: 6.5, y: 17.5 },
-  { kind: 'distelspringer', x: 11.5, y: 13.5 },
-];
-
 /** Christoffel sleeps in front of Die Grot. */
 export const BOSS_HOME = { x: 4.5, y: 5.2 };
 
-export const spawnCount = (diff: Difficulty) => (diff === 'easy' ? 8 : SPAWNS.length);
+export interface Spawn {
+  id: string;
+  kind: MobKind;
+  /** In tiles. */
+  x: number;
+  y: number;
+}
+
+/** How many small monsters a round can have (fewest, most). Easy has fewer. */
+export const COUNT: Record<Difficulty, [number, number]> = { easy: [6, 10], normal: [9, 15], tricky: [9, 15] };
+/** How far from the camp and from Christoffel they start, in tiles. */
+const CAMP_GAP = 3;
+const BOSS_GAP = 4;
+
+/**
+ * This round's small monsters: how many, which ones and where they live, rolled from the forest's seed so
+ * every phone gets the same. Always on open ground a farmer can walk to, spread out, and away from the camp.
+ */
+export function rollSpawns(seed: number, ground: Ground[][], diff: Difficulty): Spawn[] {
+  const rand = seeded(seed ^ 0x5eed);
+  const [min, max] = COUNT[diff];
+  const count = min + Math.floor(rand() * (max - min + 1));
+
+  const open = reachable(ground);
+  const spots: { x: number; y: number }[] = [];
+  for (let y = 1; y < MAP_H - 1; y++) {
+    for (let x = 1; x < MAP_W - 1; x++) {
+      if (!open[y][x]) continue;
+      const nearCamp = x >= CAMP.x - CAMP_GAP && x < CAMP.x + CAMP.w + CAMP_GAP && y >= CAMP.y - CAMP_GAP && y < CAMP.y + CAMP.h + CAMP_GAP;
+      if (nearCamp || Math.hypot(x + 0.5 - BOSS_HOME.x, y + 0.5 - BOSS_HOME.y) < BOSS_GAP) continue;
+      spots.push({ x: x + 0.5, y: y + 0.5 });
+    }
+  }
+  shuffle(spots, rand);
+
+  // Two of each kind first, so every building material turns up, then a surprise mix
+  const kinds: SmallKind[] = shuffle(['doringbol', 'doringbol', 'distelspringer', 'distelspringer', 'knorstomp', 'knorstomp'], rand);
+  const out: Spawn[] = [];
+  // Well apart if there is room, a little closer together if not
+  for (let gap = 3; gap >= 0 && out.length < count; gap--) {
+    for (const s of spots) {
+      if (out.length >= count) break;
+      if (out.some((o) => Math.hypot(o.x - s.x, o.y - s.y) < Math.max(gap, 0.5))) continue;
+      const r = rand();
+      const kind = kinds[out.length] ?? (r < 0.42 ? 'doringbol' : r < 0.75 ? 'distelspringer' : 'knorstomp');
+      out.push({ id: `m${out.length}`, kind, ...s });
+    }
+  }
+  return out;
+}
+
+function shuffle<A>(list: A[], rand: () => number) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
 
 /**
  * What a beaten monster leaves behind: building materials for Lord Snorbaard's builds.
  * Each monster drops its own material, and now and then a shiny pebble instead.
  */
-const DROPS: Record<Exclude<MobKind, 'christoffel'>, ItemId> = {
+const DROPS: Record<SmallKind, ItemId> = {
   doringbol: 'prickle',
   distelspringer: 'fluff',
   knorstomp: 'bark',

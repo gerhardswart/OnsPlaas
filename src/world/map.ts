@@ -96,7 +96,7 @@ export const PROPS: Prop[] = [
   { kind: 'well', x: 6, y: 4, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'trough', x: 8, y: 13, w: 2, h: 1, label: 'Chicken food', note: 'Feed the chickens 4 corn, then find their eggs in the pen.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
-  { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Die Bos', note: 'Follow the path left into the woods.', to: 'woods' },
+  { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Forest', note: 'Follow the path left into the Forest.', to: 'woods' },
   { kind: 'post', x: 13, y: 2, w: 1, h: 1, label: 'Die Paleis', note: "Follow the path up to Lord Snorbaard's palace.", to: 'palace' },
   // Lord Snorbaard's builds: they appear when the family finishes them
   { kind: 'scratchpost', x: 15, y: 9, w: 1, h: 1, label: 'Scratching post', note: 'The cats love to scratch here.', needs: 'post' },
