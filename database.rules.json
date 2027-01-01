@@ -1,5 +1,18 @@
 {
   "rules": {
+    "reminders": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid",
+        "fid": { ".validate": "newData.isString() && newData.val().length <= 200" },
+        "hour": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 23" },
+        "tz": { ".validate": "newData.isString() && newData.val().length <= 64" },
+        "from": { ".validate": "newData.isString() && newData.val().length <= 10" },
+        "sent": { ".validate": "newData.isString() && newData.val().length <= 10" },
+        "cared": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
     "farms": {
       "$code": {
         ".read": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/)",

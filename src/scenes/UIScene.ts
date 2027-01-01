@@ -11,7 +11,8 @@ import { drawMoodFace, drawPaw } from '../art/cats';
 import { CritterSprite } from '../art/characters';
 import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop, drawScythe, drawSword, drawBow } from '../art/icons';
 import { WEAPONS } from '../game/weapons';
-import { settings, saveSettings, Difficulty } from '../settings';
+import { settings, saveSettings, Difficulty, Reminder } from '../settings';
+import { setReminder } from '../reminders';
 import { sfx, unlockAudio } from '../sfx';
 import { STORAGE } from '../config';
 import { CRITTERS, SCARVES } from '../art/characters';
@@ -50,6 +51,8 @@ function ago(at: number, now: number) {
 }
 
 type PanelKind = 'store' | 'seeds' | 'family' | 'settings' | 'updates';
+const REMINDER_ORDER: Reminder[] = ['off', 'morning', 'afternoon', 'evening'];
+const REMINDER_NAME: Record<Reminder, string> = { off: 'Off', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
 const DIFF_ORDER: Difficulty[] = ['easy', 'normal', 'tricky'];
 const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', tricky: 'Tricky' };
 
@@ -618,7 +621,7 @@ export class UIScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
     const pw = Math.min(W - u(24), u(kind === 'store' ? 800 : 560));
-    const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' ? 560 : kind === 'settings' ? 530 : 440));
+    const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' ? 560 : kind === 'settings' ? 590 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
     const card = this.add.graphics();
@@ -682,6 +685,20 @@ export class UIScene extends Phaser.Scene {
         },
       },
     ];
+    rows.push({
+      label: 'Cat reminder',
+      value: REMINDER_NAME[settings.reminder],
+      pick: () => {
+        if (!store.code) return this.say('Reminders work on a family farm');
+        const next = REMINDER_ORDER[(REMINDER_ORDER.indexOf(settings.reminder) + 1) % REMINDER_ORDER.length];
+        void setReminder(next).then((wrong) => {
+          if (!this.scene.isActive()) return;
+          if (wrong) this.say(wrong);
+          // The phone may have asked first, so show what it became
+          if (this.panelKind === 'settings') this.open('settings');
+        });
+      },
+    });
     rows.push({ label: 'Updates', value: 'Open', pick: () => this.open('updates') });
     rows.push({
       label: 'Progress',
@@ -713,7 +730,7 @@ export class UIScene extends Phaser.Scene {
         button(this, x + colW - u(12) - u(bw / 2), y + rowH / 2, row.value, () => {
           sfx.tap();
           row.pick();
-          if (row.label !== 'Progress' && row.label !== 'Updates') this.open('settings');
+          if (row.label !== 'Progress' && row.label !== 'Updates' && row.label !== 'Cat reminder') this.open('settings');
         }, { w: bw, size: 16, fill: row.label === 'Progress' ? 0xf1cfc4 : 0xeadfc8, color: row.label === 'Progress' ? '#9a3a24' : hex(C.ink) }),
       );
     });

@@ -1,0 +1,30 @@
+name: Cat reminders
+
+# Once an hour, send the daily cat reminder to the players whose time it is.
+# GitHub can start this a little late, and pauses it after 60 days without a change to the repo:
+# Actions → Cat reminders → Enable workflow starts it again.
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never two at once, so nobody gets the same reminder twice.
+concurrency:
+  group: reminders
+
+jobs:
+  send:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/send-reminders.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

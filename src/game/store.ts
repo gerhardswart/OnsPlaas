@@ -40,6 +40,7 @@ import type { TreatKind } from './items';
 import { Remote, FeedItem, Member, Me } from '../net/remote';
 import { LiveGame, LiveState, parseLive } from '../net/live';
 import { settings } from '../settings';
+import { caredForCat, refreshReminder, setReminder } from '../reminders';
 import { get, onDisconnect, remove, runTransaction, set, update } from 'firebase/database';
 
 /**
@@ -135,6 +136,7 @@ class Store extends Phaser.Events.EventEmitter {
     growAll(this.s, this.now());
     this.changed();
     remote.setMe(me);
+    void refreshReminder();
     remote.listen({
       farm: (raw) => {
         if (this.remote !== remote) return;
@@ -180,6 +182,8 @@ class Store extends Phaser.Events.EventEmitter {
     this.feed = [];
     this.members = [];
     if (reload) {
+      // Reminders belong to the family farm
+      if (settings.reminder !== 'off') void setReminder('off');
       this.s = this.loadLocal(STORAGE.farm);
       growAll(this.s);
       this.changed();
@@ -680,6 +684,7 @@ class Store extends Phaser.Events.EventEmitter {
       const res = petOn(s, id, who, now);
       if (s === this.s) r = res;
     });
+    if (r) caredForCat();
     return r as ReturnType<typeof petOn>;
   }
 
@@ -691,6 +696,7 @@ class Store extends Phaser.Events.EventEmitter {
       if (s === this.s) r = res;
     });
     const res = r as ReturnType<typeof feedOn>;
+    if (res) caredForCat();
     if (res) this.remote?.post(`gave ${catDef(id)!.name} ${res.fav ? 'its favourite, ' : 'a '}${itemName(treat, 1)} (${MOODS[res.mood]})`);
     return res;
   }
