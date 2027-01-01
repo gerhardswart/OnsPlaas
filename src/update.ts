@@ -135,7 +135,7 @@ function makeNotice() {
   style.textContent = `
     #update-notice { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); z-index: 30;
       transform: translate(-50%, -150%); transition: transform 0.35s ease-out;
-      display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; max-width: calc(100vw - 20px);
+      display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; width: max-content; max-width: min(460px, calc(100vw - 20px));
       box-sizing: border-box; background: #fff8ea; color: #2b2118; border-radius: 30px;
       box-shadow: 0 4px 0 rgba(0,0,0,0.18); font: 600 18px Fredoka, system-ui, sans-serif; touch-action: manipulation; }
     #update-notice.show { transform: translate(-50%, 0); }
@@ -151,7 +151,7 @@ function makeNotice() {
   const box = document.createElement('div');
   box.id = 'update-notice';
   box.setAttribute('role', 'status');
-  box.innerHTML = `<span>🌱 New version <b></b><small></small></span>
+  box.innerHTML = `<span>🌱 Version <b></b><small></small></span>
     <button class="go" type="button">Refresh ↻</button>
     <button class="later" type="button" aria-label="Later">✕</button>`;
   // Keep taps on the notice away from the game underneath.
