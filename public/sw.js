@@ -84,3 +84,29 @@ self.addEventListener('fetch', (e) => {
     })(),
   );
 });
+
+// The daily cat reminder (sent by scripts/send-reminders.mjs). Phones want every message shown.
+self.addEventListener('push', (e) => {
+  let text = {};
+  try {
+    text = e.data.json().data || {};
+  } catch {
+    /* no text came along: use the words below */
+  }
+  e.waitUntil(
+    self.registration.showNotification(text.title || 'The cats miss you! 🐾', {
+      body: text.body || 'Come and pet them or bring a treat.',
+      icon: 'icons/icon-192.png',
+      tag: 'cats',
+    }),
+  );
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((open) => {
+      const game = open.find((c) => c.url.startsWith(PAGE));
+      return game ? game.focus() : self.clients.openWindow(PAGE);
+    }),
+  );
+});

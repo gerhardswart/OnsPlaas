@@ -9,6 +9,10 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
+**New: a daily cat reminder.** Menu → Settings → **Cat reminder** chooses Morning (8:00), Afternoon (16:00), Evening
+(18:00) or Off. Once a day the phone shows a notification, also when the game is closed, unless that player already
+petted or fed a cat that day. It works on a family farm; on an iPhone, add the game to the Home Screen first.
+
 **New: corn for the chickens.** Corn is a new crop (4 minutes, gives 4). Tap the trough by the animal pen to feed the
 chickens: all four eat or none do (4 corn), and 3 minutes later their eggs lie in the pen. Chickens that are not fed
 are fine, they just wait.
@@ -154,6 +158,7 @@ src/
   sfx.ts             small synthesised sound effects
   net/firebase.ts    Firebase settings and anonymous sign-in
   net/remote.ts      the shared farm, noticeboard and members in the Realtime Database
+  reminders.ts       the daily cat reminder (sent by scripts/send-reminders.mjs, once an hour on GitHub)
   family.ts          family code helpers;  setup.ts  the start / join screen
 public/              web app manifest, service worker, icons
 docs/                setup guides
