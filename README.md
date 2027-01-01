@@ -111,8 +111,22 @@ npm run icons     # redraw the app icons in public/icons
 Built with [Phaser 4](https://phaser.io), TypeScript and Vite. Every picture in the
 game is drawn from code (`src/art/`), so there are no image files to manage.
 
-Pushing to `main` builds the game and publishes it with GitHub Pages
-(see `.github/workflows/deploy.yml`).
+## Publish a release
+
+Merging to `main` builds and checks the game but does **not** change the live game. The family gets a new
+version only when you release one (see `.github/workflows/deploy.yml`):
+
+1. In a pull request, raise `version` in `package.json` (and `package-lock.json`, with
+   `npm version 1.1.0 --no-git-tag-version`). Merge it.
+2. Release it in one of two ways:
+   - **On a phone:** GitHub → **Actions** → **Build and release** → **Run workflow** on `main`.
+   - **With a tag:** `git tag v1.1.0 && git push origin v1.1.0`, on the merged commit. If GitHub refuses the
+     deploy, allow the tag pattern `v*` under Settings → Environments → github-pages → Deployment branches and tags.
+
+Either way the game is published with GitHub Pages and a GitHub Release is made. The version must be higher than the
+last one: to undo a bad release, fix or revert it and release a higher number.
+
+The game is a public web page and the repo is public, so players need no GitHub key and the game never asks for one.
 
 ## Project layout
 

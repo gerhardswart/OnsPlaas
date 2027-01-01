@@ -1,43 +1,93 @@
-name: Build and deploy
+name: Build and release
 
+# Every pull request and every merge to main is built and checked, but not published.
+# The live game changes only on a release: a version tag such as v1.2.0, or "Run workflow" on main,
+# which releases the version in package.json. See "Publish a release" in README.md.
 on:
   push:
     branches: [main]
+    tags: ['v*.*.*']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - id: version
+        name: Check the version to release
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "$tag" ] || { echo "::error::Tag $GITHUB_REF_NAME does not match package.json ($tag)"; exit 1; }
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run a release from main"; exit 1; }
+            if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+              echo "::error::$tag is already released. Raise the version in package.json first."; exit 1
+            fi
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::Release only what is on main"; exit 1; }
+          newest=$( (git tag -l 'v*.*.*'; echo "$tag") | sort -V | tail -n 1)
+          [ "$newest" = "$tag" ] || { echo "::error::$tag is older than $newest"; exit 1; }
+          echo "release=true" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run build
-      - if: github.ref == 'refs/heads/main'
+      - if: steps.version.outputs.release == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: needs.build.outputs.release == 'true'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  release:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Ons Plaas $TAG" --generate-notes
