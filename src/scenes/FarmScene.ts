@@ -1107,7 +1107,7 @@ export class FarmScene extends Phaser.Scene {
     const fire = WOODS_PROPS.find((p) => p.kind === 'campfire')!;
     if (Math.hypot(this.player.x - (fire.x + 0.5) * T, this.player.y - (fire.y + 0.8) * T) < T * 1.7) {
       store.setHealth(store.maxHealth);
-      sfx.refill();
+      sfx.cosy();
       this.burst(this.player.x, this.player.y - T * 0.6, C.berry);
       this.toast('Warm and cosy: hearts full', this.player.x, this.player.y - T * 1.3);
       return;
@@ -1271,8 +1271,14 @@ export class FarmScene extends Phaser.Scene {
     const cx = (well.x + well.w / 2) * T;
     const cy = (well.y + well.h / 2) * T;
     if (Math.hypot(this.player.x - cx, this.player.y - cy) > T * 1.6) return;
-    const r = store.refillWater(false);
-    this.feedback(r, (well.x + 0.5) * T, well.y * T, sfx.refill);
+    this.fillCan(well, false);
+  }
+
+  /** Fill the can at the well, with the sound of water running in (none when it was already full). */
+  private fillCan(well: Prop, takeCan: boolean) {
+    const share = 1 - store.s.water / WATER_MAX;
+    const r = store.refillWater(takeCan);
+    this.feedback(r, (well.x + 0.5) * T, well.y * T, () => { if (share > 0) sfx.fillCan(share); });
   }
 
   private usePlot(tx: number, ty: number) {
@@ -1323,10 +1329,8 @@ export class FarmScene extends Phaser.Scene {
         return this.ui.openCats();
       case 'shed':
         return this.ui.openSeeds();
-      case 'well': {
-        const r = store.refillWater();
-        return this.feedback(r, (p.x + 0.5) * T, p.y * T, sfx.refill);
-      }
+      case 'well':
+        return this.fillCan(p, true);
       case 'trough':
         return this.useTrough(p);
       case 'house':

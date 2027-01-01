@@ -81,6 +81,35 @@ function puff(freq: number, dur: number, vol: number) {
   src.stop(t + dur + 0.02);
 }
 
+/** Water running into the can: it gurgles, and its pitch climbs as the can gets fuller. */
+function pour(dur: number) {
+  if (!ctx || !allowed()) return;
+  const t = ctx.currentTime;
+  const len = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass';
+  f.Q.value = 1.6;
+  f.frequency.setValueAtTime(550, t);
+  f.frequency.exponentialRampToValueAtTime(1500, t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.18, t + 0.06);
+  g.gain.setValueAtTime(0.18, t + dur * 0.7);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(ctx.destination);
+  src.start(t);
+  // Bubbles: quick little upward blips, higher as the can fills
+  for (let at = 0.05; at < dur - 0.08; at += 0.05 + Math.random() * 0.05) {
+    const hz = (380 + 520 * (at / dur)) * (0.85 + Math.random() * 0.3);
+    tone(hz, 0.06, 'sine', 0.045, at, hz * 1.5);
+  }
+}
+
 // ---------- Music: the farm and Die Bos ----------
 
 /** Notes of a calm minor pentatonic scale (A minor), from low to high. */
@@ -184,7 +213,10 @@ export const sfx = {
   plant: () => { tone(320, 0.08, 'triangle'); tone(420, 0.1, 'triangle', 0.06, 0.06); },
   water: () => tone(900, 0.25, 'sine', 0.05, 0, 400),
   harvest: () => { tone(660, 0.1); tone(880, 0.14, 'sine', 0.07, 0.08); },
-  refill: () => { tone(300, 0.3, 'sine', 0.05, 0, 700); },
+  /** The watering can fills at the well. `share` is how much of the can was empty (0 to 1): a top-up is shorter. */
+  fillCan: (share: number) => pour(0.45 + 0.75 * share),
+  /** Hearts fill up by the campfire. */
+  cosy: () => tone(300, 0.3, 'sine', 0.05, 0, 700),
   nope: () => tone(220, 0.15, 'triangle', 0.06),
   splash: () => tone(500, 0.3, 'sine', 0.05, 0, 120),
   bite: () => { tone(880, 0.07, 'square', 0.04); tone(990, 0.07, 'square', 0.04, 0.09); },
