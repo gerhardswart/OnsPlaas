@@ -50,7 +50,7 @@ the build he wants now, with a tile for each item to give (it also shows at the 
 done one after another: the Scratching post (cats stay happy longer), the Cushion pile (Skaduwee the shy cat moves in),
 Fix the bridge (the river meadow), the Sunny greenhouse (faster crops), the Fish fountain (Hertog the proud cat moves in)
 and finally his palace (a party where every cat purrs, and all cats stay happy much longer). Builds need materials
-from Die Bos: Doringbol drops prickles, Distelspringer thistle fluff, Knorstomp bark, any monster now and then a shiny
+from the Forest: Doringbol drops prickles, Distelspringer thistle fluff, Knorstomp bark, any monster now and then a shiny
 pebble, and Christoffel the Golden bell. Each build also needs enough purrs (kept, not spent). Finished builds stand
 on the farm. Family projects are gone; a bridge or greenhouse a family already finished stays finished.
 
@@ -85,7 +85,7 @@ Every 10 crops cleared puts one in the family storehouse (up to 4 of each), and 
 in it. Running out of moves is not losing: you keep what you gathered. Crop Swap has its own light tune and sounds for swaps,
 matches (climbing higher with each chain), blasts, bombs, the sun and a fanfare for a filled order.
 
-**Die Bos, the woods.** Follow the farm path off the left edge to walk into the woods,
+**The Forest.** Follow the farm path off the left edge to walk into the woods,
 and follow it off the right edge of the woods to go home. You see the family members who are on
 the same map, and the signpost by the way out shows who is on the other one. In the woods the
 screen switches to combat mode: a health bar and big **Sword** and **Bow** buttons. Hold a weapon and
@@ -93,7 +93,9 @@ your farmer attacks by themselves when something is in reach (the sword is stron
 weak and slow but reaches far). Practise on the dummy in Die Kamp; the family sees your swings and
 arrows. Monsters (Doringbol, Distelspringer and Knorstomp) chase you when you come near; a bump costs a
 heart, hearts come back slowly or all at once by the campfire, and with no hearts left you faint and wake
-up at the campfire, keeping everything. Beaten monsters drop building materials for Lord Snorbaard into the storehouse. Beat them
+up at the campfire, keeping everything. Every round has a new forest: the paths, trees, bushes and mushroom
+hollow move, and 9 to 15 monsters (6 to 10 on Easy) start in new places, the same for the whole family. The gate,
+Die Kamp and Die Grot stay put and can always be reached. Beaten monsters drop building materials for Lord Snorbaard into the storehouse. Beat them
 all and Christoffel wakes up in Die Grot; beat him and everyone goes home while the woods reset. On a family
 farm the whole family fights the same monsters: hits add up, a beaten monster is gone for everyone and
 its loot lands once, and Christoffel's defeat sends everyone in the woods home together. The woods have their own calm
@@ -165,7 +167,7 @@ src/
   main.ts            game start-up, sharp rendering on phones
   config.ts          tile size, walking speed, storage keys
   art/               palette, characters, buildings, crops, animals, icons (all drawn in code)
-  world/map.ts       the farm layout;  world/woods.ts  Die Bos, the woods left of the farm
+  world/map.ts       the farm layout;  world/woods.ts  the Forest, left of the farm
                      world/kitchen.ts  the kitchen, and the table of cooking steps and their places
                      world/around.ts  walking around the animal pen's fence
   game/cooking.ts    the recipe that is being baked now, alone or together

@@ -46,7 +46,7 @@ export const C = {
   wheat: 0xe8c45a,
   wheatDark: 0xc9a23d,
   shadow: 0x000000,
-  // Die Bos, the woods
+  // The Forest
   woodsA: 0x6ea85a,
   woodsB: 0x69a356,
   woodsDark: 0x4f8a43,

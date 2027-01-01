@@ -4,8 +4,8 @@ import { C, hex } from '../art/palette';
 import { drawMob, drawHpBar } from '../art/monsters';
 import { Baked, resFor } from '../art/bake';
 import { Ground, isSolid, MAP_W, MAP_H } from '../world/map';
-import { CAMP } from '../world/woods';
-import { MobKind, MobDef, SPAWNS, BOSS_HOME, spawnCount, tuned } from '../game/monsters';
+import { CAMP, seedOf } from '../world/woods';
+import { MobKind, MobDef, Spawn, BOSS_HOME, rollSpawns, tuned } from '../game/monsters';
 import { settings, Difficulty } from '../settings';
 import { sfx } from '../sfx';
 import type { WildsNet } from '../net/wilds';
@@ -55,6 +55,8 @@ export interface Farmer {
 }
 
 export interface MobHooks {
+  /** A round starts (or is joined): grow this forest into the shared ground, before the monsters come out. */
+  forest(seed: number): void;
   /** A monster bumped this device's farmer. */
   bump(m: Mob): void;
   /** This farmer's hit beat a monster: put its loot in the storehouse. */
@@ -69,7 +71,16 @@ export interface MobHooks {
  * How the woods were left when playing on this device alone (or when the database
  * doesn't allow the shared woods yet): kept while the game is open.
  */
-const local = { round: 0, hp: {} as Record<string, number> };
+const local = { round: 0, hp: {} as Record<string, number>, salt: Math.random() };
+
+/** The last shared round this device saw, so the right forest is usually drawn before the database answers. */
+const seen = { code: '', round: 0 };
+
+/** The forest to start with on entering: this family's latest known round, or this device's own. */
+export function forestSeed(code: string | null) {
+  if (!code) return seedOf(`${local.salt}:${local.round}`);
+  return seedOf(`${code}:${seen.code === code ? seen.round : 0}`);
+}
 
 const inCamp = (x: number, y: number) => {
   const tx = Math.floor(x / T);
@@ -78,7 +89,7 @@ const inCamp = (x: number, y: number) => {
 };
 
 /**
- * The monsters of Die Bos. On a family farm they are shared: one device (the host)
+ * The monsters of the Forest. On a family farm they are shared: one device (the host)
  * moves them and shares their positions, every device shares its hits, and health
  * lives in the database. Alone, this device does everything itself.
  */
@@ -89,6 +100,8 @@ export class WoodsMonsters {
   private posT = 0;
   private over = false;
   private builtRound = -1;
+  private seed = 0;
+  private spawns: Spawn[] = [];
   private builtShared = false;
   private clearedSeen = false;
 
@@ -131,12 +144,13 @@ export class WoodsMonsters {
     return this.shared ? 'normal' : settings.difficulty;
   }
 
-  private spawnIds() {
-    return SPAWNS.slice(0, spawnCount(this.diff)).map((s, i) => ({ ...s, id: `m${i}` }));
+  /** Is this round's forest known? (On a family farm, once the database has answered.) */
+  get ready() {
+    return this.builtRound >= 0;
   }
 
   private smallAllBeaten() {
-    return this.spawnIds().every((s) => (this.hp[s.id] ?? 1) <= 0);
+    return this.spawns.every((s) => (this.hp[s.id] ?? 1) <= 0);
   }
 
   /** Put out every monster that is still standing this round. */
@@ -146,8 +160,12 @@ export class WoodsMonsters {
     this.builtRound = this.round;
     this.builtShared = this.shared;
     this.clearedSeen = false;
+    if (this.shared) Object.assign(seen, { code: this.net!.code, round: this.round });
+    this.seed = forestSeed(this.shared ? this.net!.code : null);
+    this.hooks.forest(this.seed);
+    this.spawns = rollSpawns(this.seed, this.ground, this.diff);
     const pos = this.shared ? this.net!.state.pos : {};
-    for (const s of this.spawnIds()) {
+    for (const s of this.spawns) {
       if ((this.hp[s.id] ?? 1) <= 0) continue;
       const m = this.add(s.id, s.kind, s.x * T, s.y * T);
       this.placeFrom(m, pos[s.id]);
@@ -283,7 +301,8 @@ export class WoodsMonsters {
 
   /** A fresh round: every monster back, Christoffel asleep again. */
   resetRound() {
-    if (this.shared) this.net!.reset(this.net!.state.round);
+    // The round that was just played, so two phones finishing together start only one new forest
+    if (this.shared) this.net!.reset(this.builtRound);
     else {
       local.round++;
       local.hp = {};

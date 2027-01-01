@@ -1,5 +1,5 @@
 /**
- * The weapons for Die Bos. A farmer attacks by themselves: whenever something to hit
+ * The weapons for the Forest. A farmer attacks by themselves: whenever something to hit
  * is within reach of the weapon they hold, they swing (or shoot) at it.
  * The bow is much weaker and slower than the sword; what it gives you is distance.
  */

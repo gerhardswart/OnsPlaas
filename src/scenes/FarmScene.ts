@@ -5,7 +5,7 @@ import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawGround, drawWoodsGround, drawPalaceGround, drawPenFence, drawPenFront, drawTree, drawProp, drawCrop, drawChicken, drawSheep, drawTrough, drawCob } from '../art/world';
 import { drawItem, drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
 import { WEAPONS, WeaponKind, isWeapon, ARROW_SPEED } from '../game/weapons';
-import { WoodsMonsters, Mob } from './woodsMonsters';
+import { WoodsMonsters, Mob, forestSeed } from './woodsMonsters';
 import { WildsNet } from '../net/wilds';
 import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
@@ -78,9 +78,9 @@ const REACH = T * 0.8;
 /** Walk this close to the edge of the map on the path, and you go to the next map. */
 const EXIT_EDGE = T * 0.6;
 /** Heading of the list of family members on another map. */
-const AWAY_ON: Record<MapId, string> = { farm: 'On the farm', woods: 'In Die Bos', palace: 'At Die Paleis', kitchen: 'In the kitchen' };
+const AWAY_ON: Record<MapId, string> = { farm: 'On the farm', woods: 'In the Forest', palace: 'At Die Paleis', kitchen: 'In the kitchen' };
 /** The name shown when you arrive on a map. */
-const MAP_NAME: Record<MapId, string> = { farm: 'Ons Plaas', woods: 'Die Bos', palace: 'Die Paleis', kitchen: 'Die Kombuis' };
+const MAP_NAME: Record<MapId, string> = { farm: 'Ons Plaas', woods: 'Forest', palace: 'Die Paleis', kitchen: 'Die Kombuis' };
 
 interface Rect {
   x: number;
@@ -164,12 +164,12 @@ export class FarmScene extends Phaser.Scene {
   private held!: Phaser.GameObjects.Graphics;
   private heldSig = '';
   private open: Unlocks = { bridge: false, greenhouse: false };
-  /** Which map this scene shows: the farm, or Die Bos (the woods). */
+  /** Which map this scene shows: the farm, or the Forest (the woods). */
   mapId: MapId = 'farm';
   private props: Prop[] = PROPS;
   /** True while fading out to another map, so the farmer is not taken off the family's screens. */
   private switching = false;
-  /** "In Die Bos: Mia" beside each way out, so you know who is on the map it leads to. */
+  /** "In the Forest: Mia" beside each way out, so you know who is on the map it leads to. */
   private awayTags: { to: MapId; tag: Phaser.GameObjects.Text }[] = [];
   /** Things to hit in the woods, and the time until this farmer's next attack. */
   private targets: Target[] = [];
@@ -183,6 +183,11 @@ export class FarmScene extends Phaser.Scene {
   private regenT = 0;
   private fainted = false;
   private clearing = false;
+  /** The seed of the forest shown now, its ground picture and its trees, and what to do once it is known. */
+  private forest = 0;
+  private woodsGround: Baked | null = null;
+  private woodsTrees: Baked[] = [];
+  private reveal: (() => void) | null = null;
   /** Texture pixels per world unit for baked art, from the camera zoom. */
   private res = 2;
   /**
@@ -217,7 +222,7 @@ export class FarmScene extends Phaser.Scene {
     store.setMap(this.mapId);
     this.switching = false;
     this.open = store.unlocks();
-    this.ground = this.onFarm ? buildGround(this.open) : this.inWoods ? buildWoods() : this.inKitchen ? buildKitchen() : buildPalace(this.open);
+    this.ground = this.onFarm ? buildGround(this.open) : this.inWoods ? buildWoods((this.forest = forestSeed(store.remote?.code ?? null))) : this.inKitchen ? buildKitchen() : buildPalace(this.open);
     this.props = this.onFarm ? propsFor(this.open) : this.inWoods ? WOODS_PROPS : this.inKitchen ? KITCHEN_PROPS : palaceProps(this.open);
     this.animals = [];
     this.plots = [];
@@ -236,6 +241,9 @@ export class FarmScene extends Phaser.Scene {
     this.fainted = false;
     this.clearing = false;
     this.mobs = null;
+    this.reveal = null;
+    this.woodsGround = null;
+    this.woodsTrees = [];
     this.stick = null;
     this.near = null;
     this.walked = false;
@@ -247,15 +255,17 @@ export class FarmScene extends Phaser.Scene {
     // The camera zoom is set first, so the art is baked as sharp as it is shown.
     this.fitCamera();
     const res = (this.res = resFor(this.cameras.main.zoom));
-    const groundKey = `ground:${this.mapId}:${unlockSig(this.open)}`;
-    const ground = baked(this, groundKey, this.inKitchen ? ROOM_BOX : { x: 0, y: 0, w: MAP_W * T, h: MAP_H * T }, res, (g) => {
-      if (this.onFarm) drawGround(g, this.ground);
-      else if (this.inWoods) drawWoodsGround(g, this.ground);
-      else if (this.inKitchen) drawRoom(g);
-      else drawPalaceGround(g, this.ground);
-    }).setDepth(-10);
-    // The ground is the one big texture: let it go with the map, so two maps never sit in memory together
-    this.events.once('shutdown', () => this.textures.remove(ground.art));
+    if (this.inWoods) this.drawForest();
+    else {
+      const groundKey = `ground:${this.mapId}:${unlockSig(this.open)}`;
+      const ground = baked(this, groundKey, this.inKitchen ? ROOM_BOX : { x: 0, y: 0, w: MAP_W * T, h: MAP_H * T }, res, (g) => {
+        if (this.onFarm) drawGround(g, this.ground);
+        else if (this.inKitchen) drawRoom(g);
+        else drawPalaceGround(g, this.ground);
+      }).setDepth(-10);
+      // The ground is the one big texture: let it go with the map, so two maps never sit in memory together
+      this.events.once('shutdown', () => this.textures.remove(ground.art));
+    }
     this.highlight = this.add.graphics().setDepth(-4);
 
     // Field plots, redrawn from the farm state
@@ -286,13 +296,7 @@ export class FarmScene extends Phaser.Scene {
     };
     store.on('change', onChange);
 
-    // Trees
-    for (let y = 0; y < MAP_H; y++) {
-      for (let x = 0; x < MAP_W; x++) {
-        if (this.ground[y][x] !== 'T') continue;
-        this.tree(x * T, y * T - T * 0.25, hash(x * 3, y * 5)).setDepth((y + 1) * T);
-      }
-    }
+    if (!this.inWoods) this.plantTrees();
     if (this.onFarm && !this.open.bridge) {
       // The overgrown meadow across the river
       for (let y = 1; y < MAP_H - 1; y += 2) {
@@ -337,6 +341,7 @@ export class FarmScene extends Phaser.Scene {
         this,
         this.ground,
         {
+          forest: (seed) => this.growForest(seed),
           bump: (m) => this.bumped(m),
           beaten: (m) => this.beaten(m),
           bossWakes: () => this.bossWakes(),
@@ -428,7 +433,15 @@ export class FarmScene extends Phaser.Scene {
 
     this.scene.launch('UI');
     if (data?.arrived) {
-      cam.fadeIn(300, 0, 0, 0);
+      if (this.mobs && !this.mobs.ready) {
+        // Stay dark until the family's forest is known, so it never changes in view (but not for long)
+        cam.fadeOut(1, 0, 0, 0);
+        this.reveal = () => {
+          this.reveal = null;
+          if (!this.switching) cam.fadeIn(300, 0, 0, 0);
+        };
+        this.time.delayedCall(1500, () => this.reveal?.());
+      } else cam.fadeIn(300, 0, 0, 0);
       const name = MAP_NAME[this.mapId];
       this.time.delayedCall(250, () => this.toast(name, this.player.x, this.player.y - T * 1.4));
     }
@@ -524,6 +537,53 @@ export class FarmScene extends Phaser.Scene {
   private tree(x: number, y: number, variant: number) {
     const v = Math.round(variant * 16) / 16;
     return baked(this, `tree:${v}`, { x: -T * 0.5, y: -T * 0.5, w: T * 2, h: T * 2 }, this.res, (g) => drawTree(g, v), x, y);
+  }
+
+  /** A tree on every tree tile of this map. */
+  private plantTrees() {
+    const trees: Baked[] = [];
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) {
+        if (this.ground[y][x] !== 'T') continue;
+        trees.push(this.tree(x * T, y * T - T * 0.25, hash(x * 3, y * 5)).setDepth((y + 1) * T));
+      }
+    }
+    return trees;
+  }
+
+  /** Draw this round's forest: its ground and its trees, instead of the one shown before. */
+  private drawForest() {
+    const old = this.woodsGround;
+    if (old) {
+      const art = old.art;
+      old.destroy();
+      this.textures.remove(art);
+    } else this.events.once('shutdown', () => this.woodsGround && this.textures.remove(this.woodsGround.art));
+    this.woodsTrees.forEach((t) => t.destroy());
+    this.woodsGround = baked(this, `ground:woods:${this.forest}`, { x: 0, y: 0, w: MAP_W * T, h: MAP_H * T }, this.res, (g) => drawWoodsGround(g, this.ground)).setDepth(-10);
+    this.woodsTrees = this.plantTrees();
+  }
+
+  /** The round is known: change to its forest, if that is not the one already here. */
+  private growForest(seed: number) {
+    if (seed !== this.forest) {
+      this.forest = seed;
+      // The same rows, filled again: the monsters look at this ground too
+      buildWoods(seed).forEach((row, y) => (this.ground[y] = row));
+      this.drawForest();
+      this.target = null;
+      this.job = null;
+      this.route = [];
+      // A tree may have grown where the farmer stands: back to the campfire
+      if (this.player?.g.active && this.blocked(this.player.x, this.player.y)) this.toCampfire();
+    }
+    this.reveal?.();
+  }
+
+  private toCampfire() {
+    const fire = WOODS_PROPS.find((p) => p.kind === 'campfire')!;
+    this.player.x = (fire.x + 0.5) * T;
+    this.player.y = (fire.y + 1.6) * T;
   }
 
   private fitCamera() {
@@ -1342,9 +1402,7 @@ export class FarmScene extends Phaser.Scene {
     this.time.delayedCall(1600, () => {
       const cam = this.cameras.main;
       cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-        const fire = WOODS_PROPS.find((p) => p.kind === 'campfire')!;
-        this.player.x = (fire.x + 0.5) * T;
-        this.player.y = (fire.y + 1.6) * T;
+        this.toCampfire();
         this.player.g.setAngle(0);
         this.player.lookAt(this.player.x, this.player.y + T);
         store.setHealth(store.maxHealth);
@@ -1412,8 +1470,8 @@ export class FarmScene extends Phaser.Scene {
     music.stop();
     sfx.cleared();
     store.setHealth(store.maxHealth);
-    store.remote?.post('helped clear Die Bos: Christoffel is beaten!');
-    this.ui.banner('Die Bos is skoon!', 2400);
+    store.remote?.post('helped clear the Forest: Christoffel is beaten!');
+    this.ui.banner('The Forest is clear!', 2400);
     [3, 2, 1].forEach((n, i) => this.time.delayedCall(2600 + i * 900, () => this.ui.banner(`Home in ${n}…`, 900)));
     this.time.delayedCall(2600 + 3 * 900, () => {
       this.mobs?.resetRound();

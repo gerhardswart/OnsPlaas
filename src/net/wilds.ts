@@ -1,7 +1,7 @@
 /**
  * The shared woods: one set of monsters for the whole family, kept at farms/{CODE}/wilds.
  *
- *   round      counts the rounds; a reset starts the next one with every monster back
+ *   round      counts the rounds; a reset starts the next one with a new forest and new monsters
  *   hp/{id}    a monster's health once it has been hit (0 or less: beaten)
  *   pos/{id}   where each monster is: [x * 100, y * 100, mode] in tiles, from the host
  *   host       { uid, at }: the farmer whose device moves the monsters, and when it last said so
@@ -38,6 +38,11 @@ export class WildsNet {
 
   get uid() {
     return this.r.uid;
+  }
+
+  /** The family's code: with the round, it decides what the forest looks like. */
+  get code() {
+    return this.r.code;
   }
 
   get isHost() {
