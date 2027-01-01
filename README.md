@@ -136,6 +136,7 @@ src/
   config.ts          tile size, walking speed, storage keys
   art/               palette, characters, buildings, crops, animals, icons (all drawn in code)
   world/map.ts       the farm layout;  world/woods.ts  Die Bos, the woods left of the farm
+                     world/around.ts  walking around the animal pen's fence
   game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
                      Fishing, CropSwap, Kitchen, Roundup (shared pieces in mini.ts)

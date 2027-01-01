@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { C, hex } from '../art/palette';
 import { text, u } from '../ui';
+import { headFor } from '../world/around';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawChicken, drawSheep } from '../art/world';
 import { Baked, freeze, resFor } from '../art/bake';
@@ -345,8 +346,7 @@ export class RoundupScene extends Phaser.Scene {
       b.tx = pt.x;
       b.ty = pt.y;
       const k = 1 - Math.exp(-dt * 10);
-      const dx = (b.tx - b.x) * k;
-      const dy = (b.ty - b.y) * k;
+      const { dx, dy } = this.follow(b.x, b.y, b.tx, b.ty, k);
       b.x += dx;
       b.y += dy;
       b.sprite.x = b.x;
@@ -410,6 +410,30 @@ export class RoundupScene extends Phaser.Scene {
     return x > p.x + pad && x < p.x + p.w - pad && y > p.y + pad && y < p.y + p.h - pad;
   }
 
+  /**
+   * One smooth step (this share of the way) toward a spot shared by another device. When the line to it
+   * runs through the fence, the step goes around the pen, or in by the gate.
+   */
+  private follow(x: number, y: number, tx: number, ty: number, k: number) {
+    const p = this.pen;
+    const far = Math.hypot(tx - x, ty - y) * k;
+    const box = { x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h };
+    let to = { x: tx, y: ty };
+    if (!this.inPen(x, y)) {
+      if (this.inPen(tx, ty)) {
+        // Does the line to it cross the bottom fence within the gate? If not, line up with the gate first
+        const at = y > box.y1 ? x + ((tx - x) * (box.y1 - y)) / (ty - y) : -1;
+        if (at <= p.g0 || at >= p.g1) to = { x: (p.g0 + p.g1) / 2, y: box.y1 + u(12) };
+      }
+      // There is no room to walk above the pen, so only its bottom corners are ways around
+      const low = [{ x: p.x - u(12), y: box.y1 + u(12) }, { x: box.x1 + u(12), y: box.y1 + u(12) }];
+      if (!this.inPen(to.x, to.y)) to = headFor([box], low, x, y, to);
+    }
+    const d = Math.hypot(to.x - x, to.y - y) || 1;
+    const step = Math.min(d, far);
+    return { dx: ((to.x - x) / d) * step, dy: ((to.y - y) / d) * step };
+  }
+
   /** Move a point, sliding along fences. Only the gate lets you into the pen. */
   private moveBlocked(x: number, y: number, dx: number, dy: number, canEnter: boolean) {
     const f = this.field;
@@ -419,6 +443,8 @@ export class RoundupScene extends Phaser.Scene {
     let nx = clampX(x + dx);
     let ny = clampY(y + dy);
     const wasIn = this.inPen(x, y);
+    // In the gateway: on into the pen or back out, never sideways through the fence beside the gate
+    if (wasIn) nx = Phaser.Math.Clamp(nx, p.g0 + u(6), p.g1 - u(6));
     const willIn = this.inPen(nx, ny, -u(8));
     if (!wasIn && willIn) {
       const throughGate = canEnter && y >= p.y + p.h - u(2) && nx > p.g0 + u(6) && nx < p.g1 - u(6);
@@ -493,10 +519,11 @@ export class RoundupScene extends Phaser.Scene {
         // The host moves the animals; follow smoothly
         if (b.tx != null && b.ty != null) {
           const k = 1 - Math.exp(-dt * 10);
-          b.vx = (b.tx - b.x) * k * 60;
-          b.vy = (b.ty - b.y) * k * 60;
-          b.x += (b.tx - b.x) * k;
-          b.y += (b.ty - b.y) * k;
+          const { dx, dy } = this.follow(b.x, b.y, b.tx, b.ty, k);
+          b.vx = dx * 60;
+          b.vy = dy * 60;
+          b.x += dx;
+          b.y += dy;
         }
         this.drawBeast(b, dt);
         continue;
