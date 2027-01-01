@@ -674,7 +674,7 @@ export class UIScene extends Phaser.Scene {
         },
       },
       {
-        label: 'Games',
+        label: 'Difficulty',
         value: DIFF_NAME[settings.difficulty],
         pick: () => {
           settings.difficulty = DIFF_ORDER[(DIFF_ORDER.indexOf(settings.difficulty) + 1) % DIFF_ORDER.length];

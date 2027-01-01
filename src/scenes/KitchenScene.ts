@@ -108,7 +108,7 @@ export class KitchenScene extends Phaser.Scene {
     this.status.setStroke(hex(0x6b3d22), u(5));
     this.center = { x: W / 2, y: Math.min(H * 0.6, H - u(170)), r: Math.min(W * 0.32, H * 0.22, u(150)) };
 
-    topBar(this, () => this.done(), () => this.phase === 'menu' && !this.together?.active);
+    topBar(this, () => this.done());
     restartOnResize(this, () => this.phase === 'menu' && !this.together?.active);
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));

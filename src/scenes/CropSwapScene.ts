@@ -154,7 +154,7 @@ export class CropSwapScene extends Phaser.Scene {
 
     this.setupRound(Math.random, 1);
 
-    topBar(this, () => this.finish(true), () => this.phase !== 'play' && !this.together?.active);
+    topBar(this, () => this.finish(true));
     restartOnResize(this, () => this.phase !== 'play' && !this.together?.active);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
