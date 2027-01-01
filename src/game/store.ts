@@ -751,11 +751,6 @@ class Store extends Phaser.Events.EventEmitter {
     return catsHere(this.s);
   }
 
-  /** Is any cat Sulky or Meh, so it needs the family? */
-  anyCatSad() {
-    return this.cats().some((id) => this.mood(id) <= 1);
-  }
-
   /** Harvests are gathered into one noticeboard line, sent after a short pause. */
   private noteHarvest(crop: ItemId, n: number) {
     if (!this.remote) return;

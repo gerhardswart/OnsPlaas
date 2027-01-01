@@ -309,14 +309,6 @@ export function moodOf(s: FarmState, id: CatId, now: number) {
   return Math.max(0, Math.min(MOOD_MAX, c.mood - drop));
 }
 
-/** Milliseconds until the cat's mood drops one step (null when it is already Sulky). */
-export function msToDrop(s: FarmState, id: CatId, now: number) {
-  const c = s.cats[id];
-  if (!c || moodOf(s, id, now) <= 0) return null;
-  const step = moodStep(s, id);
-  return step - (Math.max(0, now - c.at) % step);
-}
-
 function setMood(s: FarmState, id: CatId, mood: number, now: number) {
   const c = (s.cats[id] ??= { mood: HAPPY, at: now });
   c.mood = Math.max(0, Math.min(MOOD_MAX, mood));
