@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { TILE, WALK_SPEED, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
-import { drawGround, drawWoodsGround, drawPalaceGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep } from '../art/world';
+import { drawGround, drawWoodsGround, drawPalaceGround, drawPenFence, drawTree, drawProp, drawCrop, drawChicken, drawSheep, drawTrough, drawCob } from '../art/world';
 import { drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
 import { WEAPONS, WeaponKind, isWeapon, ARROW_SPEED } from '../game/weapons';
 import { WoodsMonsters, Mob } from './woodsMonsters';
@@ -121,6 +121,8 @@ export class FarmScene extends Phaser.Scene {
   /** Seconds since this farmer last moved (shy cats watch for it). */
   private still = 0;
   private plots: PlotView[] = [];
+  /** The chickens' trough and nest, and the bubble above it when it can be used. */
+  private trough: { g: Baked; marker: Baked; y: number } | null = null;
   private bubble?: Phaser.GameObjects.Container;
   private marker!: Phaser.GameObjects.Graphics;
   private highlight!: Phaser.GameObjects.Graphics;
@@ -184,6 +186,7 @@ export class FarmScene extends Phaser.Scene {
     this.props = this.onFarm ? propsFor(this.open) : this.inWoods ? WOODS_PROPS : palaceProps(this.open);
     this.animals = [];
     this.plots = [];
+    this.trough = null;
     this.target = null;
     this.job = null;
     this.walkKey = '';
@@ -234,6 +237,7 @@ export class FarmScene extends Phaser.Scene {
         return;
       }
       this.refreshPlots();
+      this.refreshTrough();
       this.cats?.sync();
     };
     store.on('change', onChange);
@@ -253,6 +257,12 @@ export class FarmScene extends Phaser.Scene {
     }
 
     for (const p of this.props) {
+      if (p.kind === 'trough') {
+        const g = new Baked(this, p.x * T, p.y * T).setDepth((p.y + p.h) * T - 2);
+        this.trough = { g, marker: new Baked(this, p.x * T, p.y * T).setDepth(9000), y: p.y * T };
+        this.refreshTrough();
+        continue;
+      }
       const fixed = p.kind === 'greenhouse' && this.open.greenhouse;
       // The palace's tower roofs and flags reach high above it
       const up = p.kind === 'palace' ? T * 2.8 : T * 1.5;
@@ -605,6 +615,55 @@ export class FarmScene extends Phaser.Scene {
           g.fillCircle(T * 0.9, T * 0.02, 2.2);
         });
       } else v.marker.hide();
+    }
+  }
+
+  /** Corn in the trough, eggs in the nest, and a bubble above when the chickens want corn or the eggs are ready. */
+  private refreshTrough() {
+    const t = this.trough;
+    if (!t) return;
+    const state = store.hens();
+    const eggs = store.s.hens?.n ?? 0;
+    t.g.show(`trough:${state}:${eggs}`, { x: -T * 0.5, y: -T * 0.5, w: T * 3, h: T * 2 }, this.res, (g) => drawTrough(g, state, eggs));
+    if (state === 'eating') {
+      t.marker.hide();
+      return;
+    }
+    const x = state === 'eggs' ? T * 1.5 : T * 0.52;
+    t.marker.show(`trough:want:${state}`, { x: -T * 0.5, y: -T, w: T * 3, h: T * 2 }, this.res, (g) => {
+      g.fillStyle(C.cream, 0.95);
+      g.fillCircle(x, -T * 0.16, 13);
+      g.fillTriangle(x - 5, -T * 0.16 + 11, x + 5, -T * 0.16 + 11, x, -T * 0.16 + 18);
+      if (state === 'hungry') drawCob(g, x, -T * 0.16, 20);
+      else {
+        g.fillStyle(C.strawLine, 1);
+        g.fillEllipse(x, -T * 0.16, 13, 17);
+        g.fillStyle(0xf3dcc0, 1);
+        g.fillEllipse(x, -T * 0.16, 11, 15);
+      }
+    });
+  }
+
+  /** The trough: pick up the eggs, or give the chickens corn. */
+  private useTrough(p: Prop) {
+    const x = (p.x + p.w / 2) * T;
+    const y = p.y * T - T * 0.4;
+    const state = store.hens();
+    if (state === 'eggs') {
+      const n = store.takeEggs();
+      if (!n) return;
+      sfx.harvest();
+      this.toast(`+${n} ${itemName('egg', n)}`, x, y);
+      this.burst((p.x + 1.5) * T, (p.y + 0.5) * T, C.gold);
+    } else if (state === 'eating') {
+      this.toast(`Yum! Eggs in ${fmt(store.eggSeconds())}`, x, y);
+    } else {
+      const n = store.feedHens();
+      if (n) {
+        sfx.plant();
+        this.toast(`Yum! ${n} corn for the chickens`, x, y);
+        this.burst((p.x + 0.5) * T, (p.y + 0.5) * T, C.corn);
+      } else this.ui.say('The chickens want corn. Choose corn seeds and grow some!');
     }
   }
 
@@ -1260,6 +1319,8 @@ export class FarmScene extends Phaser.Scene {
         const r = store.refillWater();
         return this.feedback(r, (p.x + 0.5) * T, p.y * T, sfx.refill);
       }
+      case 'trough':
+        return this.useTrough(p);
       case 'house':
         return this.goMini('Kitchen');
       case 'bell':
@@ -1491,7 +1552,10 @@ export class FarmScene extends Phaser.Scene {
     const bob = Math.sin(time / 300) * 2;
     for (const v of this.plots) v.marker.y = v.ty * T + bob;
 
-    for (const a of this.animals) this.updateAnimal(a, dt);
+    if (this.trough) this.trough.marker.y = this.trough.y + bob;
+
+    const eating = this.trough && store.hens() === 'eating';
+    for (const a of this.animals) this.updateAnimal(a, dt, !!eating);
     this.animalSounds(dt);
     this.still = len > 0 ? 0 : this.still + dt;
     this.cats?.update(dt, time, { x: this.player.x, y: this.player.y, still: this.still });
@@ -1511,7 +1575,7 @@ export class FarmScene extends Phaser.Scene {
     else sfx.baa();
   }
 
-  private updateAnimal(a: Animal, dt: number) {
+  private updateAnimal(a: Animal, dt: number, eating: boolean) {
     a.wait -= dt;
     if (a.wait <= 0) {
       a.wait = 0.8 + Math.random() * 2.2;
@@ -1520,6 +1584,17 @@ export class FarmScene extends Phaser.Scene {
       const sp = (a.kind === 'chicken' ? 0.9 : 0.5) * T * (still ? 0 : 1);
       a.vx = Math.cos(ang) * sp;
       a.vy = Math.sin(ang) * sp;
+      if (eating && a.kind === 'chicken' && Math.random() < 0.8) {
+        // Corn in the trough: walk up to it, then stand there and eat
+        const dx = (PEN.x + 1.1 + Math.random() * 1.2) * T - a.x;
+        const dy = (PEN.y + 0.65) * T - a.y;
+        const d = Math.hypot(dx, dy);
+        const pace = T * 0.9;
+        const near = d < T * 0.8;
+        a.vx = near ? 0 : (dx / d) * pace;
+        a.vy = near ? 0 : (dy / d) * pace;
+        a.wait = near ? 1.5 + Math.random() * 3 : d / pace;
+      }
     }
     const minX = (PEN.x + 0.4) * T;
     const maxX = (PEN.x + PEN.w - 0.4) * T;

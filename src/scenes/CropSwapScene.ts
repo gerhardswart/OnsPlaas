@@ -14,9 +14,11 @@ import { LiveState, playerOrder, seeded } from '../net/live';
  * What can sit on the board. The four crops go to the storehouse; the flower, the
  * clover and the pebbles are only there to make the board trickier and give nothing.
  */
-type Piece = CropKind | 'flower' | 'clover' | 'pebble';
+/** The crops on the board. Corn stays out of it: the family's shared scores list these four in order. */
+type SwapCrop = Exclude<CropKind, 'corn'>;
+type Piece = SwapCrop | 'flower' | 'clover' | 'pebble';
 const PIECES: Piece[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'flower', 'clover', 'pebble'];
-const CROPS: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin'];
+const CROPS: SwapCrop[] = ['carrot', 'wheat', 'berry', 'pumpkin'];
 
 const LEVELS: Record<Difficulty, { kinds: number; goals: number; each: number; moves: number }> = {
   easy: { kinds: 6, goals: 2, each: 25, moves: 15 },
@@ -47,7 +49,7 @@ interface Tile {
 }
 
 interface Goal {
-  crop: CropKind;
+  crop: SwapCrop;
   need: number;
 }
 
@@ -71,7 +73,7 @@ export class CropSwapScene extends Phaser.Scene {
   private grid: (Tile | null)[][] = [];
   private kinds = 5;
   private goals: Goal[] = [];
-  private got: Record<CropKind, number> = { carrot: 0, wheat: 0, berry: 0, pumpkin: 0 };
+  private got: Record<SwapCrop, number> = { carrot: 0, wheat: 0, berry: 0, pumpkin: 0 };
   private moves = 0;
   private busy = false;
   private sel: { c: number; r: number } | null = null;
@@ -91,7 +93,7 @@ export class CropSwapScene extends Phaser.Scene {
   private live: LiveState | null = null;
   private ended = false;
   /** Order crops already filled, so each plays its ding once. */
-  private goalsDone = new Set<CropKind>();
+  private goalsDone = new Set<SwapCrop>();
 
   constructor() {
     super('CropSwap');
@@ -282,11 +284,11 @@ export class CropSwapScene extends Phaser.Scene {
   }
 
   /** The family's total for each crop in a game together, or this player's own. */
-  private progress(): Record<CropKind, number> {
+  private progress(): Record<SwapCrop, number> {
     const l = this.live;
     if (!l) return this.got;
     const me = store.remote?.uid ?? '';
-    const out: Record<CropKind, number> = { ...this.got };
+    const out: Record<SwapCrop, number> = { ...this.got };
     for (const [uid, row] of Object.entries(l.swap ?? {})) {
       if (uid === me || !Array.isArray(row)) continue;
       CROPS.forEach((c, i) => (out[c] += Number(row[i]) || 0));
@@ -465,7 +467,7 @@ export class CropSwapScene extends Phaser.Scene {
       const t = this.tileAt(key);
       if (!t) continue;
       const piece = PIECES[t.k];
-      if (t.k >= 0 && CROPS.includes(piece as CropKind)) this.got[piece as CropKind]++;
+      if (t.k >= 0 && CROPS.includes(piece as SwapCrop)) this.got[piece as SwapCrop]++;
       this.grid[Math.floor(key / this.n)][key % this.n] = null;
       waits.push(this.tween({ targets: t.g, scale: 0, alpha: 0.4, duration: 180, ease: 'Back.easeIn' }).then(() => t.g.destroy()));
     }
@@ -548,7 +550,7 @@ export class CropSwapScene extends Phaser.Scene {
       // The piece that turns into a special block still counts towards the order
       for (const m of make) {
         const piece = PIECES[this.tileAt(m.key)!.k];
-        if (CROPS.includes(piece as CropKind)) this.got[piece as CropKind]++;
+        if (CROPS.includes(piece as SwapCrop)) this.got[piece as SwapCrop]++;
       }
       this.spread(clear, keep);
       if (combo >= 2) this.cheer(combo);
@@ -771,7 +773,7 @@ export class CropSwapScene extends Phaser.Scene {
   // ---------- Rewards ----------
 
   /** One crop in the storehouse for every few cleared, and a bonus for filling the order. */
-  private rewardFor(got: Record<CropKind, number>, met: boolean, players = 1) {
+  private rewardFor(got: Record<SwapCrop, number>, met: boolean, players = 1) {
     const reward: Partial<Record<ItemId, number>> = {};
     for (const c of CROPS) if (got[c] > 0) reward[c] = Math.min(MAX_EACH * players, Math.ceil(got[c] / PER_ITEM));
     if (met) for (const g of this.goals) reward[g.crop] = (reward[g.crop] ?? 0) + ORDER_BONUS;

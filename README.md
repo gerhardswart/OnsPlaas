@@ -9,6 +9,10 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
+**New: corn for the chickens.** Corn is a new crop (4 minutes, gives 4). Tap the trough by the animal pen to feed the
+chickens: each eats one corn, and 3 minutes later there is an egg for each in the nest beside it. Tap again to pick the
+eggs up. Chickens that are not fed are fine, they just wait. Animal Round-up still gives eggs and wool as before.
+
 **New: the farm cats.** The game is now about keeping the farm cats happy. Mielie (lazy, naps in the sun),
 Koekie (greedy) and Vlekkie (curious, follows farmers) live on the farm, each with its own favourite treat.
 A cat's mood (Sulky, Meh, Okay, Happy, Purring) drops one step every hour while we test, worked out from timestamps
