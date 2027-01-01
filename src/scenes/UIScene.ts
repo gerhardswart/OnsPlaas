@@ -96,6 +96,7 @@ export class UIScene extends Phaser.Scene {
     const onLive = () => this.buildInvite();
     store.on('live', onLive);
     const offUpdates = onUpdates(() => {
+      this.buildHud(); // the badge on Menu and Settings
       if (this.panelKind === 'updates') this.open('updates');
     });
     const onResize = () => {
@@ -261,7 +262,7 @@ export class UIScene extends Phaser.Scene {
     for (let i = 0; i < 3; i++) mb.fillRoundedRect(mx + u(16), m + pillH / 2 - u(9) + i * u(7.5), u(22), u(3.5), u(1.75));
     const ml = text(this, mx + u(46), m + pillH / 2, 'Menu', 16, hex(C.ink), 700).setOrigin(0, 0.5);
     c.add([mb, ml]);
-    if (catsCall || projReady) {
+    if (catsCall || projReady || updates.latest) {
       const b = this.add.graphics();
       b.fillStyle(C.roof, 1);
       b.fillCircle(mx + mw - u(4), m + u(4), u(11));
@@ -480,7 +481,7 @@ export class UIScene extends Phaser.Scene {
           this.scene.start('Title');
         },
       },
-      { label: 'Settings', icon: (g, x, y, r) => (drawGear(g, x, y, r), []), go: () => this.open('settings') },
+      { label: 'Settings', badge: updates.latest ? '!' : undefined, icon: (g, x, y, r) => (drawGear(g, x, y, r), []), go: () => this.open('settings') },
     );
 
     const rowH = u(58);
@@ -768,6 +769,16 @@ export class UIScene extends Phaser.Scene {
         }, { w: bw, size: 16, fill: row.label === 'Progress' ? 0xf1cfc4 : 0xeadfc8, color: row.label === 'Progress' ? '#9a3a24' : hex(C.ink) }),
       );
     });
+    if (updates.latest) {
+      // The same badge as on Menu, on the corner of the Updates button
+      const i = rows.findIndex((r) => r.label === 'Updates');
+      const bx = a.x + (i % cols) * (colW + u(10)) + colW - u(18);
+      const by = a.y + Math.floor(i / cols) * rowH + rowH / 2 - u(18);
+      const b = this.add.graphics();
+      b.fillStyle(C.roof, 1);
+      b.fillCircle(bx, by, u(11));
+      c.add([b, text(this, bx, by, '!', 12, hex(C.cream), 700)]);
+    }
     c.add(text(this, a.x + a.w / 2, a.y + a.h - u(10), 'Tap a button to change it', 13, hex(0x6b5a45), 600));
   }
 

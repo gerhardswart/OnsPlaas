@@ -32,6 +32,7 @@ export function onUpdates(fn: () => void) {
 function change(next: Partial<typeof updates>) {
   Object.assign(updates, next);
   drawNotice();
+  drawLabel();
   listeners.forEach((fn) => fn());
 }
 
@@ -92,6 +93,20 @@ export function watchForUpdates() {
   window.addEventListener('online', checkForUpdates);
   setInterval(checkForUpdates, CHECK_EVERY_MS);
   checkForUpdates();
+}
+
+/** The badges are drawn on the canvas, which screen readers cannot see, so say the same in hidden text. */
+function drawLabel() {
+  let el = document.getElementById('update-label');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'update-label';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
+    document.body.append(el);
+  }
+  const label = updates.latest ? 'Update available' : '';
+  if (el.textContent !== label) el.textContent = label;
 }
 
 /** The version whose notice the player put away with ✕. */
