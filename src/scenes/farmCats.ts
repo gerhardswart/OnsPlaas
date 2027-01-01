@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { TILE } from '../config';
 import { Baked, bake } from '../art/bake';
-import { drawCat, drawGift, drawSulkCloud, drawPurrHeart, CatPose } from '../art/cats';
+import { drawCat, drawGift, drawSulkCloud, drawPurrHeart, drawMoodFace, CatPose } from '../art/cats';
 import { CatId, catDef, CatDef } from '../game/cats';
 import { isSolid, Ground } from '../world/map';
 import { headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
@@ -22,6 +22,8 @@ interface CatView {
   g: Baked;
   cloud: Baked;
   gift: Baked;
+  /** The bubble over its head with the face for its mood. */
+  face: Baked;
   x: number;
   y: number;
   /** Where it is walking to, or null while it rests. */
@@ -30,7 +32,7 @@ interface CatView {
   /** Seconds left resting before it picks a new spot. */
   rest: number;
   asleep: boolean;
-  face: 1 | -1;
+  look: 1 | -1;
   walkT: number;
   heartT: number;
 }
@@ -50,6 +52,10 @@ export interface Watcher {
  */
 export class FarmCats {
   private views: CatView[] = [];
+  /** The cat a farmer is walking to or caring for: it waits for them. */
+  held: CatId | null = null;
+  /** The cat whose name and mood are shown beside it, so it needs no bubble of its own. */
+  named: CatId | null = null;
 
   constructor(
     private scene: Phaser.Scene,
@@ -71,13 +77,14 @@ export class FarmCats {
         g: new Baked(this.scene),
         cloud: new Baked(this.scene),
         gift: new Baked(this.scene, (def.home.x + 0.55) * T, (def.home.y + 0.15) * T),
+        face: new Baked(this.scene),
         x: def.home.x * T,
         y: def.home.y * T,
         to: null,
         speed: WALK,
         rest: Math.random() * 3,
         asleep: def.personality === 'lazy',
-        face: Math.random() < 0.5 ? 1 : -1,
+        look: Math.random() < 0.5 ? 1 : -1,
         walkT: 0,
         heartT: 1 + Math.random() * 2,
       });
@@ -90,6 +97,7 @@ export class FarmCats {
     v.g.destroy();
     v.cloud.destroy();
     v.gift.destroy();
+    v.face.destroy();
   }
 
   destroy() {
@@ -121,6 +129,37 @@ export class FarmCats {
     return null;
   }
 
+  /** The waiting gift close enough to this farmer to pick up by walking over it. */
+  giftBy(x: number, y: number): CatId | null {
+    const now = store.now();
+    return this.views.find((v) => Math.hypot(x - v.gift.x, y - v.gift.y) < T * 0.6 && giftReady(store.s, v.id, now))?.id ?? null;
+  }
+
+  /** Where a cat's gift lies (world units). */
+  giftSpot(id: CatId) {
+    const d = catDef(id)!;
+    return { x: (d.home.x + 0.55) * T, y: (d.home.y + 0.15) * T };
+  }
+
+  /** The cat in front of a farmer who just stopped: close by, and on the side they face. */
+  facedBy(x: number, y: number, face: { x: number; y: number }): CatId | null {
+    let best: CatId | null = null;
+    let bd = T * 1.3;
+    for (const v of this.views) {
+      const d = Math.hypot(v.x - x, v.y - y);
+      if (d >= bd || (d > 4 && ((v.x - x) * face.x + (v.y - y) * face.y) / d < 0.5)) continue;
+      bd = d;
+      best = v.id;
+    }
+    return best;
+  }
+
+  /** A shy cat that crept up to a farmer standing still. */
+  creptUp(me: Watcher): CatId | null {
+    if (me.still < 2) return null;
+    return this.views.find((v) => v.def.personality === 'shy' && !v.to && Math.hypot(v.x - me.x, v.y - me.y) < T * 1.7)?.id ?? null;
+  }
+
   /** Where a cat is now (world units). */
   where(id: CatId) {
     const v = this.views.find((x) => x.id === id);
@@ -134,7 +173,7 @@ export class FarmCats {
     v.to = null;
     v.asleep = false;
     v.rest = 3;
-    v.face = fx < v.x ? -1 : 1;
+    v.look = fx < v.x ? -1 : 1;
     this.hearts(v, 3);
   }
 
@@ -148,13 +187,18 @@ export class FarmCats {
       // The picture: walking, sitting or asleep, with the face for its mood
       const pose: CatPose = v.to ? (Math.floor(v.walkT) % 2 ? 'walk1' : 'walk0') : v.asleep ? 'sleep' : 'sit';
       v.g.show(`farmcat:${v.id}:${pose}:${mood}`, BOX, this.res, (g) => drawCat(g, v.def.coat, pose, mood));
-      v.g.setArtScale(v.face * 1.15, 1.15).setPosition(v.x, v.y).setDepth(v.y);
+      v.g.setArtScale(v.look * 1.15, 1.15).setPosition(v.x, v.y).setDepth(v.y);
       // A sulky cat has a little cloud over its head
-      if (mood === 0) {
+      const top = pose === 'sit' ? T * 0.85 : T * 0.6;
+      if (mood === 0 && this.named !== v.id) {
         v.cloud.show('cat:cloud', { x: -12, y: -8, w: 24, h: 20 }, this.res, drawSulkCloud);
-        const top = pose === 'sit' ? T * 0.85 : T * 0.6;
         v.cloud.setPosition(v.x, v.y - top + Math.sin(time / 400) * 2).setDepth(v.y + 1);
       } else v.cloud.hide();
+      // Any other cat shows the face for its mood in a bubble
+      if (mood > 0 && this.named !== v.id) {
+        v.face.show(`cat:face:${mood}`, { x: -15, y: -36, w: 30, h: 38 }, this.res, (g) => drawMoodBubble(g, mood));
+        v.face.setPosition(v.x, v.y - top - 4).setDepth(v.y + 1);
+      } else v.face.hide();
       // A gift by its spot when it is happy
       if (giftReady(store.s, v.id, now)) {
         v.gift.show('cat:gift', { x: -10, y: -20, w: 20, h: 22 }, this.res, drawGift);
@@ -193,6 +237,14 @@ export class FarmCats {
     const p = v.def.personality;
     const home = { x: v.def.home.x * T, y: v.def.home.y * T };
     const dMe = Math.hypot(me.x - v.x, me.y - v.y);
+    // Someone is coming to care for it: wait for them and look their way
+    if (this.held === v.id) {
+      v.to = null;
+      v.asleep = false;
+      v.rest = 1.5;
+      if (Math.abs(me.x - v.x) > 4) v.look = me.x < v.x ? -1 : 1;
+      return;
+    }
     // A sulky cat sits where it is and grumbles until someone cheers it up
     if (mood === 0) {
       v.to = null;
@@ -208,7 +260,7 @@ export class FarmCats {
         v.speed = dMe > T * 3 ? RUN : WALK;
       } else if (v.to) {
         v.to = null;
-        v.face = me.x < v.x ? -1 : 1;
+        v.look = me.x < v.x ? -1 : 1;
         v.rest = 1.5;
       }
       return;
@@ -282,7 +334,7 @@ export class FarmCats {
     }
     v.x = nx;
     v.y = ny;
-    if (Math.abs(dx) > 1) v.face = dx < 0 ? -1 : 1;
+    if (Math.abs(dx) > 1) v.look = dx < 0 ? -1 : 1;
     v.walkT += dt * (v.speed > WALK ? 10 : 6);
   }
 
@@ -290,4 +342,12 @@ export class FarmCats {
     const ty = Math.floor((y - 4) / T);
     return [-8, 0, 8].some((ox) => isSolid(this.ground, Math.floor((x + ox) / T), ty));
   }
+}
+
+/** A little speech bubble with a mood face in it, its tip at (0, 0). */
+function drawMoodBubble(g: Phaser.GameObjects.Graphics, mood: number) {
+  g.fillStyle(0xfffaf0, 1);
+  g.fillCircle(0, -20, 14);
+  g.fillTriangle(-5, -8, 5, -8, 0, 0);
+  drawMoodFace(g, 0, -20, 21, mood);
 }

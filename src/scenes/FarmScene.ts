@@ -11,8 +11,8 @@ import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { itemName, ItemId } from '../game/items';
 import { atFence, headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
-import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
-import { HENS, WATER_MAX } from '../game/state';
+import { BRIDGE, buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
+import { HENS, WATER_MAX, currentBuild } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
 import { buildPalace, palaceProps } from '../world/palace';
 import { loadLook } from '../save';
@@ -26,7 +26,7 @@ import { CROP_DEFS, CropKind } from '../game/items';
 import { Baked, baked, resFor } from '../art/bake';
 import { FarmCats } from './farmCats';
 import { catDef, CatId } from '../game/cats';
-import { PROJECTS } from '../game/projects';
+import { PROJECTS, ProjectId, projectDef } from '../game/projects';
 import { itemName as nameOf } from '../game/items';
 
 /** A family member seen walking on this farm. */
@@ -85,8 +85,16 @@ interface Rect {
 type Job =
   | { kind: 'plot'; tx: number; ty: number; rect: Rect }
   | { kind: 'prop'; prop: Prop; rect: Rect }
+  | { kind: 'cat'; id: CatId; rect: Rect }
+  | { kind: 'gift'; id: CatId; rect: Rect }
   | { kind: 'pond'; rect: Rect }
   | { kind: 'pen'; rect: Rect };
+
+/** What the farmer stands by: its buttons (a cat) or the build that Lord Snorbaard wants (him, or the place it goes) are shown beside it. */
+export type Near = { kind: 'cat'; id: CatId } | { kind: 'build'; rect: Rect };
+
+/** How far the farmer can step away from what they stand by before its buttons close. */
+const LEAVE = T * 2;
 
 interface Animal {
   g: Baked;
@@ -123,6 +131,12 @@ export class FarmScene extends Phaser.Scene {
   private cats: FarmCats | null = null;
   /** Seconds since this farmer last moved (shy cats watch for it). */
   private still = 0;
+  private near: Near | null = null;
+  /** Did the farmer walk in the last frame, and how long a walk to a cat has got nowhere. */
+  private walked = false;
+  private stuckT = 0;
+  /** Spots to walk by on the way to a cat, a gift or Lord Snorbaard, when something stands in between. */
+  private route: { x: number; y: number }[] = [];
   private plots: PlotView[] = [];
   /** The chickens' trough and nest, and the bubble above it when it can be used. */
   private trough: { g: Baked; marker: Baked; y: number } | null = null;
@@ -202,6 +216,10 @@ export class FarmScene extends Phaser.Scene {
     this.clearing = false;
     this.mobs = null;
     this.stick = null;
+    this.near = null;
+    this.walked = false;
+    this.stuckT = 0;
+    this.route = [];
 
     // Everything that stands still is drawn once into a texture (see art/bake.ts): far cheaper on phones.
     // The camera zoom is set first, so the art is baked as sharp as it is shown.
@@ -704,6 +722,7 @@ export class FarmScene extends Phaser.Scene {
     if (this.ui.isPointerOverUI(p)) return;
     const { x: wx, y: wy } = this.toWorld(p);
     if (this.tapThing(wx, wy)) return;
+    this.near = null;
     this.job = null;
     this.highlight.clear();
     this.setTarget(wx, wy);
@@ -716,12 +735,15 @@ export class FarmScene extends Phaser.Scene {
     // Cats and their gifts come first: they sit in front of everything else
     const gift = this.cats?.giftAt(wx, wy);
     if (gift) {
-      this.pickGift(gift);
+      const at = this.cats!.giftSpot(gift);
+      this.startJob({ kind: 'gift', id: gift, rect: { x: at.x - T * 0.2, y: at.y - T * 0.35, w: T * 0.4, h: T * 0.4 } });
       return true;
     }
     const cat = this.cats?.catAt(wx, wy);
-    if (cat) {
-      this.tapCat(cat);
+    const at = cat && this.cats!.where(cat);
+    if (cat && at) {
+      // The cat waits while the farmer walks over (see `held`)
+      this.startJob({ kind: 'cat', id: cat, rect: { x: at.x - T * 0.35, y: at.y - T * 0.5, w: T * 0.7, h: T * 0.55 } });
       return true;
     }
     const prop = this.propAt(wx, wy);
@@ -829,6 +851,8 @@ export class FarmScene extends Phaser.Scene {
   /** Walk to the nearest spot beside the thing, then do it. */
   private startJob(job: Job) {
     this.job = job;
+    this.near = null;
+    this.stuckT = 0;
     const r = job.rect;
     if (job.kind === 'plot') {
       // Field tiles can be walked on: stand just below the tile so the crop stays visible.
@@ -846,13 +870,58 @@ export class FarmScene extends Phaser.Scene {
     this.highlight.lineStyle(2.5, C.cream, 0.95);
     this.highlight.strokeRoundedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6);
     if (this.inReach(r)) this.doJob();
+    else if (job.kind === 'cat' || job.kind === 'gift' || (job.kind === 'prop' && job.prop.kind === 'catlord')) this.route = this.routeTo(r);
   }
 
-  private inReach(r: Rect) {
-    const cy = this.player.y - T * 0.2;
-    const px = Phaser.Math.Clamp(this.player.x, r.x, r.x + r.w);
+  private inReach(r: Rect, { x, y }: { x: number; y: number } = this.player) {
+    const cy = y - T * 0.2;
+    const px = Phaser.Math.Clamp(x, r.x, r.x + r.w);
     const py = Phaser.Math.Clamp(cy, r.y, r.y + r.h);
-    return Math.hypot(this.player.x - px, cy - py) <= REACH;
+    return Math.hypot(x - px, cy - py) <= REACH;
+  }
+
+  /** Can the farmer walk straight from one spot to another? */
+  private clearWay(a: { x: number; y: number }, b: { x: number; y: number }) {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6);
+    for (let i = 1; i <= n; i++) if (this.blocked(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n)) return false;
+    return true;
+  }
+
+  /** The shortest way, tile by tile, to where the farmer can reach this, as the few spots to turn at. Empty if there is none. */
+  private routeTo(r: Rect) {
+    const mid = (i: number) => ({ x: ((i % MAP_W) + 0.5) * T, y: (Math.floor(i / MAP_W) + 0.6) * T });
+    const from = Math.floor(this.player.y / T) * MAP_W + Math.floor(this.player.x / T);
+    const back = new Map<number, number>([[from, -1]]);
+    const queue = [from];
+    for (const i of queue) {
+      if (i !== from && this.inReach(r, mid(i))) {
+        const way: { x: number; y: number }[] = [];
+        for (let k = i; k !== from; k = back.get(k)!) way.unshift(mid(k));
+        // Cut the corners: from each spot, straight to the farthest one in the clear
+        const out: typeof way = [];
+        let at: { x: number; y: number } = this.player;
+        for (let k = 0; k < way.length; k++) {
+          let far = k;
+          for (let j = way.length - 1; j > k; j--) {
+            if (this.clearWay(at, way[j])) {
+              far = j;
+              break;
+            }
+          }
+          out.push((at = way[(k = far)]));
+        }
+        return out;
+      }
+      const x = i % MAP_W;
+      const y = Math.floor(i / MAP_W);
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        const n = ny * MAP_W + nx;
+        if (isSolid(this.ground, nx, ny) || back.has(n)) continue;
+        back.set(n, i);
+        queue.push(n);
+      }
+    }
+    return [];
   }
 
   private doJob() {
@@ -866,6 +935,8 @@ export class FarmScene extends Phaser.Scene {
     if (job.kind === 'plot') this.usePlot(job.tx, job.ty);
     else if (job.kind === 'pond') this.goMini('Fishing');
     else if (job.kind === 'pen') this.usePen();
+    else if (job.kind === 'cat') this.meetCat(job.id);
+    else if (job.kind === 'gift') this.pickGift(job.id);
     else this.useProp(job.prop);
   }
 
@@ -879,7 +950,7 @@ export class FarmScene extends Phaser.Scene {
     const tx = Math.floor(fx / T);
     const ty = Math.floor(fy / T);
     const cat = this.cats?.catAt(fx, fy + T * 0.2);
-    if (cat) return this.tapCat(cat);
+    if (cat) return this.meetCat(cat);
     const gift = this.cats?.giftAt(fx, fy + T * 0.2);
     if (gift) return this.pickGift(gift);
     const prop = this.propAt(fx, fy);
@@ -1304,29 +1375,86 @@ export class FarmScene extends Phaser.Scene {
     if (r.kind === 'water' && r.ok) this.burst(x, y + T * 0.5, 0x4aa3d8);
   }
 
-  /** Tap a cat: the farmer turns to it and its card opens (pet it or give it a treat there). */
-  private tapCat(id: CatId) {
+  /** The farmer stands by a cat: the cat looks up, and its buttons (pet, treats) appear beside it. */
+  private meetCat(id: CatId) {
     const at = this.cats?.where(id);
-    if (at) this.player.lookAt(at.x, at.y);
-    this.job = null;
-    this.target = null;
-    this.marker.clear();
-    this.highlight.clear();
+    if (!at) return;
+    this.player.lookAt(at.x, at.y);
     sfx.tap();
-    this.ui.openCat(id);
+    this.near = { kind: 'cat', id };
+  }
+
+  /** The place a build goes, if it is the one Lord Snorbaard wants now: give to it right there. */
+  private meetSite(id: ProjectId, rect: Rect) {
+    const cur = currentBuild(store.s);
+    if (cur === id) this.near = { kind: 'build', rect };
+    else if (cur) this.ui.say(`Lord Snorbaard wants the ${projectDef(cur)!.name} first`);
+  }
+
+  private rectOf(p: Prop): Rect {
+    return { x: p.x * T, y: p.y * T, w: p.w * T, h: p.h * T };
+  }
+
+  /** The farmer just stopped: if they walked up to a cat, Lord Snorbaard or the place of his build, its buttons appear. */
+  private meetInFront() {
+    if (this.inWoods || this.near || this.job || this.ui.panelOpen || this.switching) return;
+    const { x, y, facing } = this.player;
+    // Busy on the field with a tool in hand
+    if (this.onFarm && store.tool && store.plot(Math.floor(x / T), Math.floor((y - 4) / T))) return;
+    const cat = this.cats?.facedBy(x, y, facing);
+    if (cat) return this.meetCat(cat);
+    const cur = currentBuild(store.s);
+    const spots = this.props.filter((p) => p.kind === 'catlord' || (cur === 'palace' && p.kind === 'palacesite') || (cur === 'greenhouse' && p.kind === 'greenhouse')).map((p) => this.rectOf(p));
+    if (this.onFarm && cur === 'bridge') spots.push({ x: BRIDGE.x * T, y: BRIDGE.y * T, w: T, h: T });
+    for (const rect of spots) {
+      const dx = Phaser.Math.Clamp(x, rect.x, rect.x + rect.w) - x;
+      const dy = Phaser.Math.Clamp(y - T * 0.2, rect.y, rect.y + rect.h) - (y - T * 0.2);
+      const d = Math.hypot(dx, dy);
+      if (d > REACH || (dx * facing.x + dy * facing.y) / (d || 1) < 0.5) continue;
+      sfx.tap();
+      this.near = { kind: 'build', rect };
+      return;
+    }
+  }
+
+  /** Open, place and close the buttons beside what the farmer stands by. */
+  private updateNear() {
+    const { x, y } = this.player;
+    if (this.cats && !this.near && !this.job && !this.walked && !this.ui.panelOpen) {
+      const shy = this.cats.creptUp({ x, y, still: this.still });
+      if (shy) this.near = { kind: 'cat', id: shy };
+    }
+    const n = this.near;
+    let at: { x: number; y: number } | null = null;
+    if (n?.kind === 'cat') {
+      at = this.cats?.where(n.id) ?? null;
+      if (!at || Math.hypot(at.x - x, at.y - y) > LEAVE) at = null;
+    } else if (n) {
+      const r = n.rect;
+      const d = Math.hypot(x - Phaser.Math.Clamp(x, r.x, r.x + r.w), y - Phaser.Math.Clamp(y, r.y, r.y + r.h));
+      if (d <= LEAVE * 0.75) at = { x: Phaser.Math.Clamp(x, r.x + Math.min(T, r.w / 2), r.x + r.w - Math.min(T, r.w / 2)), y: r.y + r.h };
+    }
+    if (!at || this.switching) this.near = null;
+    if (this.cats) {
+      this.cats.held = this.job?.kind === 'cat' ? this.job.id : this.near?.kind === 'cat' ? this.near.id : null;
+      this.cats.named = this.near?.kind === 'cat' ? this.near.id : null;
+    }
+    const view = this.cameras.main.worldView;
+    const z = this.cameras.main.zoom;
+    this.ui.showNear(this.near, at ? { x: (at.x - view.x) * z, y: (at.y - view.y) * z, feet: (y - view.y) * z } : null);
   }
 
   /** Pick up the gift a happy cat left by its spot. */
   private pickGift(id: CatId) {
-    const g = store.pickGift(id);
+    const at = this.cats?.giftSpot(id);
+    const g = at && store.pickGift(id);
     if (!g) return;
     sfx.harvest();
-    const at = this.cats?.where(id) ?? { x: this.player.x, y: this.player.y };
     this.toast(`A gift from ${catDef(id)!.name}: +${g.n} ${nameOf(g.item, g.n)}`, at.x, at.y - T * 0.8);
     this.burst(at.x, at.y - T * 0.3, C.gold);
   }
 
-  /** After a pet or a treat (on the cat's card): the cat looks up and purrs. */
+  /** After a pet or a treat : the cat looks up and purrs. */
   cheerCat(id: CatId) {
     this.cats?.greet(id, this.player.x);
   }
@@ -1334,8 +1462,6 @@ export class FarmScene extends Phaser.Scene {
   private useProp(p: Prop) {
     sfx.tap();
     switch (p.kind) {
-      case 'board':
-        return this.ui.openCats();
       case 'shed':
         return this.ui.openSeeds();
       case 'well':
@@ -1347,16 +1473,19 @@ export class FarmScene extends Phaser.Scene {
       case 'bell':
         return this.goMini('CropSwap');
       case 'catlord':
-        return this.ui.openProjects();
+        this.near = { kind: 'build', rect: this.rectOf(p) };
+        return;
       case 'greenhouse':
+        if (this.open.greenhouse) return this.showBubble({ ...p, label: 'Sunny greenhouse', note: 'Seedlings start in here, so every crop grows faster.' });
+        return this.meetSite('greenhouse', this.rectOf(p));
       case 'palacesite':
-        return this.ui.openProjects();
+        return this.meetSite('palace', this.rectOf(p));
       case 'post':
         // The signpost to the other map: walk on along the path through the edge
         return this.showBubble(p);
       case 'sign':
         if (this.open.bridge) return this.showBubble({ ...p, note: 'The river meadow. Plant more crops in the meadow field!' });
-        return this.ui.openProjects();
+        return this.meetSite('bridge', { x: BRIDGE.x * T, y: BRIDGE.y * T, w: T, h: T });
       default:
         return this.showBubble(p);
     }
@@ -1374,6 +1503,8 @@ export class FarmScene extends Phaser.Scene {
 
   /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
   goMini(key: 'Fishing' | 'Kitchen' | 'Eggs' | 'CropSwap', data?: { join?: boolean }) {
+    this.near = null;
+    this.ui.showNear(null, null);
     this.stick = null;
     this.stickG.clear();
     this.job = null;
@@ -1428,6 +1559,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private setTarget(wx: number, wy: number) {
+    this.route = [];
     const { x, y } = this.aroundPen(wx, wy);
     this.target = { x, y };
     this.marker.clear();
@@ -1515,12 +1647,14 @@ export class FarmScene extends Phaser.Scene {
         if (this.job) this.doJob();
       } else {
         // Straight there, or around the animal pen when it is in the way
-        const to = this.onFarm ? headFor(PEN_WALLS, PEN_CORNERS, this.player.x, this.player.y, this.target) : this.target;
+        while (this.route.length && Math.hypot(this.route[0].x - this.player.x, this.route[0].y - this.player.y) < 5) this.route.shift();
+        const to = this.route[0] ?? (this.onFarm ? headFor(PEN_WALLS, PEN_CORNERS, this.player.x, this.player.y, this.target) : this.target);
         dx = to.x - this.player.x;
         dy = to.y - this.player.y;
       }
     }
     const len = Math.hypot(dx, dy);
+    const from = { x: this.player.x, y: this.player.y };
     if (len > 0) {
       // Keys and taps walk at full speed; a gentle push on the joystick walks slower
       if (len > 1 || !st) {
@@ -1550,6 +1684,16 @@ export class FarmScene extends Phaser.Scene {
       }
     }
     this.player.move(dx, dy, dt);
+    // Walking to a cat but something is in the way: stop trying, so the cat is free to go again
+    if (this.job?.kind === 'cat') {
+      this.stuckT = Math.hypot(this.player.x - from.x, this.player.y - from.y) < T * dt ? this.stuckT + dt : 0;
+      if (this.stuckT > 0.8) {
+        this.job = null;
+        this.target = null;
+        this.marker.clear();
+        this.highlight.clear();
+      }
+    }
     // Soft footsteps while walking
     if (Math.abs(dx) + Math.abs(dy) > 0.001) {
       this.stepT -= dt;
@@ -1587,6 +1731,17 @@ export class FarmScene extends Phaser.Scene {
     for (const a of this.animals) this.updateAnimal(a, dt, !!eating);
     this.animalSounds(dt);
     this.still = len > 0 ? 0 : this.still + dt;
+    if (this.walked && len === 0) this.meetInFront();
+    this.walked = len > 0;
+    const gift = this.cats?.giftBy(this.player.x, this.player.y);
+    if (gift) {
+      if (this.job?.kind === 'gift') {
+        this.job = null;
+        this.highlight.clear();
+      }
+      this.pickGift(gift);
+    }
+    this.updateNear();
     this.cats?.update(dt, time, { x: this.player.x, y: this.player.y, still: this.still });
   }
 

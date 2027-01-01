@@ -21,12 +21,14 @@ rolls away unbroken. Easy, Normal and Tricky change how much the animals get in 
 **New: the farm cats.** The game is now about keeping the farm cats happy. Mielie (lazy, naps in the sun),
 Koekie (greedy) and Vlekkie (curious, follows farmers) live on the farm, each with its own favourite treat.
 A cat's mood (Sulky, Meh, Okay, Happy, Purring) drops one step every hour while we test, worked out from timestamps
-like crop growth. Tap a cat to pet it or give it a treat. Treats are baked in the farmhouse kitchen (Kitchen Rush
+like crop growth. A face above each cat shows its mood. Walk up to a cat (or tap it, and your farmer walks there) and
+buttons appear beside it to pet it or give it a treat; walk away and they close. Treats are baked in the farmhouse kitchen (Kitchen Rush
 now bakes six cat treats instead of meals). Caring for the cats earns **purrs**, which replace hearts and open the
 family projects, and a happy cat now and then leaves a gift by its spot. Villager wishes are gone. A sad cat never
 leaves: it sits under a little cloud until someone cheers it up. The full plan is in the doc "Cat happiness design plan".
 
-**Lord Snorbaard, the Cat Lord**, sits on his velvet cushion where the Wish board stood. Tap him for his builds,
+**Lord Snorbaard, the Cat Lord**, sits on his velvet cushion where the Wish board stood. Walk up to him and a speech bubble shows
+the build he wants now, with a tile for each item to give (it also shows at the place the build goes). His builds are
 done one after another: the Scratching post (cats stay happy longer), the Cushion pile (Skaduwee the shy cat moves in),
 Fix the bridge (the river meadow), the Sunny greenhouse (faster crops), the Fish fountain (Hertog the proud cat moves in)
 and finally his palace (a party where every cat purrs, and all cats stay happy much longer). Builds need materials
@@ -37,7 +39,7 @@ on the farm. Family projects are gone; a bridge or greenhouse a family already f
 **New: Die Paleis, the palace grounds.** Lord Snorbaard's palace is now its own map. Follow the path up past
 his cushion, off the top of the farm, to walk there; follow the red carpet down off the bottom to go home.
 The grounds have a stone courtyard with two golden cat statues, hedges, flower beds and two lily pools. Until the
-family finishes the palace build, a building site stands there (tap it to see the build); once it is done, the pink
+family finishes the palace build, a building site stands there (walk up to it to see the build); once it is done, the pink
 palace with its towers, flags and party bunting stands in its place. The palace grounds are peaceful: no monsters,
 and your farm tools stay with you. The signposts show who in the family is on the other maps.
 

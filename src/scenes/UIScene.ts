@@ -3,12 +3,11 @@ import { C, hex } from '../art/palette';
 import { button, text, u } from '../ui';
 import { DPR, FONT } from '../config';
 import { store, EMOTES, mapOf } from '../game/store';
-import { FarmState, WATER_MAX, stillNeeds, currentBuild, msToDrop, petWait, giftReady, treatLift } from '../game/state';
+import { FarmState, WATER_MAX, stillNeeds, currentBuild, petWait, giftReady } from '../game/state';
 import { PROJECTS } from '../game/projects';
 import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER, TREATS, RECIPES } from '../game/items';
 import { CatId, catDef, MOODS, HAPPY } from '../game/cats';
-import { drawCat, drawMoodFace, drawPaw, drawGift } from '../art/cats';
-import { drawCatLord } from '../art/catBuilds';
+import { drawMoodFace, drawPaw } from '../art/cats';
 import { CritterSprite } from '../art/characters';
 import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop, drawScythe, drawSword, drawBow } from '../art/icons';
 import { WEAPONS } from '../game/weapons';
@@ -18,7 +17,7 @@ import { STORAGE } from '../config';
 import { CRITTERS, SCARVES } from '../art/characters';
 import type { FeedItem } from '../net/remote';
 import { LIVE_NAME, LIVE_SCENE } from '../net/live';
-import type { FarmScene } from './FarmScene';
+import type { FarmScene, Near } from './FarmScene';
 import { loadLook } from '../save';
 import { askReset } from '../reset';
 import { updates, onUpdates, checkForUpdates, applyUpdate } from '../update';
@@ -50,7 +49,7 @@ function ago(at: number, now: number) {
   return `${Math.round(h / 24)} d ago`;
 }
 
-type PanelKind = 'cats' | 'cat' | 'store' | 'seeds' | 'family' | 'projects' | 'settings' | 'updates';
+type PanelKind = 'store' | 'seeds' | 'family' | 'settings' | 'updates';
 const DIFF_ORDER: Difficulty[] = ['easy', 'normal', 'tricky'];
 const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', tricky: 'Tricky' };
 
@@ -84,6 +83,8 @@ export class UIScene extends Phaser.Scene {
   create() {
     this.panelKind = null;
     this.menuOpen = false;
+    this.near = null;
+    this.nearParts = null;
     this.buildHud();
     const onChange = () => this.buildHud();
     store.on('change', onChange);
@@ -180,7 +181,7 @@ export class UIScene extends Phaser.Scene {
     this.hud = c;
     const m = u(12);
 
-    // Top left: the family's purrs on the farm (tap for the cats), or this farmer's health bar in the woods
+    // Top left: the family's purrs on the farm or this farmer's health bar in the woods
     const pillH = u(46);
     let pillW: number;
     if (store.map !== 'woods') {
@@ -191,12 +192,8 @@ export class UIScene extends Phaser.Scene {
       pill.fillRoundedRect(m, m, pillW, pillH, pillH / 2);
       drawPaw(pill, m + u(24), m + pillH / 2, u(26));
       purrText.setPosition(m + u(42), m + pillH / 2);
-      const phit = this.add.zone(m + pillW / 2, m + pillH / 2, pillW, pillH + u(8)).setInteractive({ useHandCursor: true });
-      phit.on('pointerup', () => {
-        unlockAudio();
-        sfx.tap();
-        this.open('cats');
-      });
+      // Swallow taps, so the farmer does not walk there
+      const phit = this.add.zone(m + pillW / 2, m + pillH / 2, pillW, pillH).setInteractive();
       c.add([pill, purrText, phit]);
     } else {
       const max = store.maxHealth;
@@ -242,10 +239,7 @@ export class UIScene extends Phaser.Scene {
       c.add(hit);
     }
 
-    // Menu button, top right: opens a drop-down with Cats, Projects, Storehouse, Farmer and Settings
-    const farm = store.map !== 'woods';
-    const catsCall = farm && (store.anyCatSad() || this.anyGift());
-    const projReady = farm && canGiveAny(s);
+    // Menu button, top right: opens a drop-down with Storehouse, Farmer and Settings
     const mw = u(108);
     const mx = W - m - mw;
     const mb = this.add.graphics();
@@ -262,7 +256,7 @@ export class UIScene extends Phaser.Scene {
     for (let i = 0; i < 3; i++) mb.fillRoundedRect(mx + u(16), m + pillH / 2 - u(9) + i * u(7.5), u(22), u(3.5), u(1.75));
     const ml = text(this, mx + u(46), m + pillH / 2, 'Menu', 16, hex(C.ink), 700).setOrigin(0, 0.5);
     c.add([mb, ml]);
-    if (catsCall || projReady || updates.latest) {
+    if (updates.latest) {
       const b = this.add.graphics();
       b.fillStyle(C.roof, 1);
       b.fillCircle(mx + mw - u(4), m + u(4), u(11));
@@ -280,10 +274,11 @@ export class UIScene extends Phaser.Scene {
       this.buildHud();
     });
     c.add(mhit);
-    this.buildMenu(W - m, m + pillH + u(10), catsCall, projReady);
+    this.buildMenu(W - m, m + pillH + u(10));
 
     // Hint, under the top row
-    const hint = store.map === 'woods' ? woodsHint(store.tool) : store.map === 'palace' ? palaceHint(s) : hintFor(s);
+    const beside = this.near;
+    const hint = beside?.kind === 'cat' ? catHint(beside.id) : store.map === 'woods' ? woodsHint(store.tool) : store.map === 'palace' ? palaceHint(s) : hintFor(s);
     const narrow = W / DPR < 640;
     const hintY = narrow ? m + pillH + u(20) : m + pillH / 2;
     const ht = text(this, W / 2, hintY, hint, 15, hex(C.ink), 600);
@@ -294,6 +289,8 @@ export class UIScene extends Phaser.Scene {
     hb.fillStyle(0xfff3c4, 0.95);
     hb.fillRoundedRect(W / 2 - hw / 2, hintY - hh / 2, hw, hh, u(12));
     c.add([hb, ht]);
+    // Lord Snorbaard speaks for himself
+    if (beside?.kind === 'build') [hb, ht].forEach((o) => o.setVisible(false));
 
     // Bottom left: seed button and watering can
     const r = u(34);
@@ -421,7 +418,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** The drop-down under the Menu button. Big rows with a picture each; a tap outside closes it. */
-  private buildMenu(right: number, top: number, catsCall: boolean, projReady: boolean) {
+  private buildMenu(right: number, top: number) {
     this.menu?.destroy();
     this.menu = null;
     if (!this.menuOpen) return;
@@ -441,30 +438,6 @@ export class UIScene extends Phaser.Scene {
     if (store.map !== 'woods') {
       const total = ITEM_IDS.reduce((t, id) => t + s.store[id], 0);
       rows.push(
-        {
-          label: 'Cats',
-          badge: catsCall ? '!' : undefined,
-          icon: (_g, x, y, r) => {
-            const g = this.add.graphics();
-            drawCat(g, catDef('mielie')!.coat, 'sit', 3);
-            const sc = (r * 1.9) / 40;
-            g.setScale(sc).setPosition(x - 2 * sc, y + r * 0.95);
-            return [g];
-          },
-          go: () => this.open('cats'),
-        },
-        {
-          label: 'Lord Snorbaard',
-          badge: projReady ? '!' : undefined,
-          icon: (_g, x, y, r) => {
-            const g = this.add.graphics();
-            drawCatLord(g);
-            const sc = (r * 2.3) / 96;
-            g.setScale(sc).setPosition(x - 48 * sc, y - 46 * sc);
-            return [g];
-          },
-          go: () => this.openProjects(),
-        },
         { label: 'Storehouse', badge: total ? String(total) : undefined, icon: (g, x, y, r) => (drawCrate(g, x, y + u(1), r * 1.3), []), go: () => this.open('store') },
       );
     }
@@ -622,30 +595,8 @@ export class UIScene extends Phaser.Scene {
 
   // ---------- Panels ----------
 
-  openCats() {
-    this.open('cats');
-  }
-
-  private focusCat: CatId = 'mielie';
-
-  /** The card of one cat: pet it, or give it a treat. */
-  openCat(id: CatId) {
-    this.focusCat = id;
-    this.open('cat');
-  }
-
-  private anyGift() {
-    const now = store.now();
-    return store.cats().some((id) => giftReady(store.s, id, now));
-  }
-
   openSeeds() {
     this.open('seeds');
-  }
-
-  /** Lord Snorbaard's builds. */
-  openProjects() {
-    this.open('projects');
   }
 
   private close() {
@@ -667,7 +618,7 @@ export class UIScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
     const pw = Math.min(W - u(24), u(kind === 'store' ? 800 : 560));
-    const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' || kind === 'projects' || kind === 'cat' ? 560 : kind === 'cats' ? 520 : kind === 'settings' ? 530 : 440));
+    const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' ? 560 : kind === 'settings' ? 530 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
     const card = this.add.graphics();
@@ -677,17 +628,14 @@ export class UIScene extends Phaser.Scene {
     card.fillRoundedRect(px, py, pw, ph, u(22));
     // Swallow taps on the card so they do not close the panel
     const cardHit = this.add.zone(px + pw / 2, py + ph / 2, pw, ph).setInteractive();
-    const title = text(this, px + u(22), py + u(30), kind === 'cat' ? catDef(this.focusCat)!.name : titleFor(kind), 22, hex(C.ink), 700).setOrigin(0, 0.5);
+    const title = text(this, px + u(22), py + u(30), titleFor(kind), 22, hex(C.ink), 700).setOrigin(0, 0.5);
     const close = button(this, px + pw - u(34), py + u(30), '✕', () => this.close(), { w: 48, size: 18, fill: 0xeadfc8, color: hex(C.ink) });
     c.add([dim, card, cardHit, title, close]);
 
     const area = { x: px + u(16), y: py + u(60), w: pw - u(32), h: ph - u(72) };
-    if (kind === 'cats') this.fillCats(c, area);
-    if (kind === 'cat') this.fillCat(c, area);
     if (kind === 'store') this.fillStore(c, area);
     if (kind === 'seeds') this.fillSeeds(c, area);
     if (kind === 'family') this.fillFamily(c, area);
-    if (kind === 'projects') this.fillProjects(c, area);
     if (kind === 'settings') this.fillSettings(c, area);
     if (kind === 'updates') {
       // A way back to Settings, left of the title
@@ -839,154 +787,275 @@ export class UIScene extends Phaser.Scene {
     c.add(text(this, mid, a.y + a.h - u(8), when, 13, hex(0x6b5a45), 600));
   }
 
-  /** Every cat on the farm: its mood, its favourite treat, and a gift if it left one. Tap a cat for its card. */
-  private fillCats(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
-    const s = store.s;
-    const now = store.now();
-    const ids = store.cats();
-    const foot = u(30);
-    const rowH = Math.min(u(92), (a.h - foot) / Math.max(ids.length, 3));
-    ids.forEach((id, i) => {
-      const def = catDef(id)!;
-      const mood = store.mood(id);
-      const y = a.y + i * rowH;
-      const bg = this.add.graphics();
-      bg.fillStyle(mood <= 1 ? 0xf6e2d6 : mood >= HAPPY ? 0xe9f5d8 : 0xf4ecd8, 1);
-      bg.fillRoundedRect(a.x, y + u(4), a.w, rowH - u(8), u(16));
-      c.add(bg);
-      const pic = this.add.graphics();
-      drawCat(pic, def.coat, mood === 0 ? 'sit' : 'sit', mood);
-      const sc = (rowH * 0.8) / 40;
-      pic.setScale(sc).setPosition(a.x + u(12) + 13 * sc, y + rowH / 2 + 15 * sc);
-      c.add(pic);
-      const tx = a.x + u(24) + 30 * sc;
-      c.add(text(this, tx, y + rowH * 0.34, def.name, 17, hex(C.ink), 700).setOrigin(0, 0.5));
-      const face = this.add.graphics();
-      drawMoodFace(face, tx + u(11), y + rowH * 0.68, u(22), mood);
-      c.add(face);
-      c.add(text(this, tx + u(28), y + rowH * 0.68, MOODS[mood], 14, mood <= 1 ? '#a04a2a' : '#2e7d32', 700).setOrigin(0, 0.5));
-      // Favourite treat, and a gift waiting
-      const rx = a.x + a.w - u(14);
-      c.add(itemIcon(this, def.fav, rx - u(20), y + rowH / 2, Math.min(u(38), rowH * 0.5)));
-      c.add(text(this, rx - u(20), y + rowH / 2 + Math.min(u(24), rowH * 0.32), 'Loves', 11, hex(0x8a7a62), 700));
-      if (giftReady(s, id, now)) {
-        const gg = this.add.graphics();
-        drawGift(gg);
-        gg.setScale(u(1.6)).setPosition(rx - u(66), y + rowH / 2 + u(14));
-        c.add(gg);
-      }
-      const hit = this.add.zone(a.x + a.w / 2, y + rowH / 2, a.w, rowH - u(8)).setInteractive({ useHandCursor: true });
-      hit.on('pointerup', () => {
-        sfx.tap();
-        this.openCat(id);
-      });
-      c.add(hit);
-    });
-    c.add(text(this, a.x + a.w / 2, a.y + a.h - foot / 2, `${s.purrs} purrs · Tap a cat to pet it or give a treat`, 13, hex(0x6b5a45), 600));
+  // ---------- Beside a cat or Lord Snorbaard ----------
+
+  /** What the farmer stands by now, and its buttons. The farm scene says where it is on every frame. */
+  private near: Near | null = null;
+  private nearParts: {
+    /** Follows the thing itself: a cat's name, or the tip of the speech bubble. */
+    tag: Phaser.GameObjects.Container;
+    /** The buttons or the card, kept inside the screen. */
+    box: Phaser.GameObjects.Container;
+    w: number;
+    h: number;
+    sig: string;
+  } | null = null;
+
+  /** Show what can be done beside the farmer. `at` is its spot on the screen, and `feet` how far down the farmer stands. */
+  showNear(near: Near | null, at: { x: number; y: number; feet: number } | null) {
+    if (near !== this.near) {
+      this.near = near;
+      this.dropNear();
+      if (this.scene.isActive()) this.buildHud(); // the hint line says who it is
+    }
+    if (!near || !at || !this.scene.isActive()) return;
+    const sig = this.nearSig(near);
+    if (this.nearParts?.sig !== sig) {
+      this.dropNear();
+      const parts = near.kind === 'cat' ? this.catButtons(near.id) : this.buildBubble();
+      parts.tag.setDepth(21);
+      parts.box.setDepth(20);
+      this.nearParts = { ...parts, sig };
+    }
+    const { tag, box, w, h } = this.nearParts!;
+    const W = this.scale.width;
+    const H = this.scale.height;
+    const x = Phaser.Math.Clamp(at.x, w / 2 + u(10), Math.max(w / 2 + u(10), W - w / 2 - u(10)));
+    const low = Math.max(at.y, at.feet);
+    if (near.kind === 'cat') {
+      tag.setPosition(at.x, at.y - u(64));
+      // Under the cat, or above it when it sits near the bottom of the screen
+      const under = low + u(22);
+      box.setPosition(x, under + h < H - u(8) ? under : at.y - u(88) - h);
+    } else {
+      const y = Math.max(u(8), Math.min(low + u(18), H - h - u(8)));
+      box.setPosition(x, y);
+      tag.setPosition(Phaser.Math.Clamp(at.x, x - w / 2 + u(28), x + w / 2 - u(28)), y);
+    }
+    const show = !this.panelOpen;
+    tag.setVisible(show);
+    box.setVisible(show);
   }
 
-  /** One cat's card: how it feels, what it loves, a Pet button and the treats to give. */
-  private fillCat(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
+  private dropNear() {
+    this.nearParts?.tag.destroy();
+    this.nearParts?.box.destroy();
+    this.nearParts = null;
+  }
+
+  /** Changes whenever the buttons would look different. */
+  private nearSig(near: Near) {
     const s = store.s;
-    const id = this.focusCat;
-    const def = catDef(id)!;
-    const now = store.now();
-    const mood = store.mood(id);
-    const narrow = a.w / DPR < 420;
-
-    // Picture and mood
-    const picH = Math.min(u(130), a.h * 0.3);
-    const pic = this.add.graphics();
-    drawCat(pic, def.coat, 'sit', mood);
-    const sc = picH / 40;
-    pic.setScale(sc).setPosition(a.x + u(8) + 14 * sc, a.y + picH - u(2));
-    c.add(pic);
-    const tx = a.x + u(20) + 30 * sc;
-    const about = text(this, tx, a.y + u(14), def.about, 14, hex(0x6b5a45), 600).setOrigin(0, 0);
-    about.setWordWrapWidth(a.x + a.w - tx - u(4), true).setAlign('left');
-    c.add(about);
-    const my = a.y + about.height + u(36);
-    const face = this.add.graphics();
-    drawMoodFace(face, tx + u(16), my, u(32), mood);
-    c.add(face);
-    c.add(text(this, tx + u(40), my - u(8), MOODS[mood], 20, mood <= 1 ? '#a04a2a' : '#2e7d32', 700).setOrigin(0, 0.5));
-    // Five pips: how happy, out of five
-    const pips = this.add.graphics();
-    for (let i = 0; i < 5; i++) {
-      pips.fillStyle(i <= mood ? 0xf7a64a : 0xe2d6bd, 1);
-      pips.fillRoundedRect(tx + u(40) + i * u(17), my + u(8), u(14), u(8), u(4));
+    const size = `${this.scale.width}x${this.scale.height}`;
+    if (near.kind === 'cat') {
+      const wait = petWait(s, near.id, store.playerKey(), store.now());
+      return `${size}|${near.id}|${store.mood(near.id)}|${wait > 0 ? mins(wait) : ''}|${TREATS.map((t) => s.store[t]).join()}`;
     }
-    c.add(pips);
-    const drop = msToDrop(s, id, now);
-    const left = drop == null ? 'Needs cheering up' : `Gets sadder in ${mins(drop)}`;
-    c.add(text(this, tx, my + u(32), left, 12, hex(0x8a7a62), 600).setOrigin(0, 0.5));
+    const cur = currentBuild(s);
+    const need = cur ? (Object.keys(PROJECTS.find((p) => p.id === cur)!.need) as ItemId[]) : [];
+    return `${size}|${cur}|${s.purrs}|${need.map((id) => `${stillNeeds(s, cur!, id)}:${s.store[id]}`).join()}`;
+  }
 
-    // Pet button
-    const py = a.y + picH + u(30);
-    const wait = petWait(s, id, store.playerKey(), now);
-    const petLabel = wait > 0 ? `Petted · again in ${mins(wait)}` : `Pet ${def.name}`;
-    c.add(
-      button(this, a.x + a.w / 2, py, petLabel, () => {
-        unlockAudio();
-        if (wait > 0) {
-          sfx.nope();
-          this.say(`${def.name} was petted a moment ago. Try a treat!`);
-          return;
-        }
-        const r = store.pet(id);
-        if (!r) return;
-        if (r.mood >= HAPPY) sfx.purr();
-        else sfx.meow();
-        this.cheer(id);
-        this.open('cat');
-        this.say(r.purrs ? `${def.name} purrs! +${r.purrs} purr` : r.mood > mood ? `${def.name} feels ${MOODS[r.mood]} now` : `${def.name} enjoyed that. A treat would cheer it up more!`);
-      }, { w: Math.min(300, a.w / DPR - 20), size: 18, fill: wait > 0 ? 0xcfc4ad : 0x3f9a4a, color: wait > 0 ? hex(0x6b5a45) : hex(C.cream) }),
-    );
+  /** A cat's name and mood over its head, and round buttons to pet it or give it a treat from the storehouse. */
+  private catButtons(id: CatId) {
+    const s = store.s;
+    const def = catDef(id)!;
+    const mood = store.mood(id);
 
-    // Treats
-    const ty0 = py + u(42);
-    c.add(text(this, a.x + u(4), ty0, 'Give a treat', 15, hex(0x6b5a45), 700).setOrigin(0, 0.5));
-    const cols = narrow ? 3 : 6;
-    const rows = Math.ceil(TREATS.length / cols);
-    const tw = a.w / cols;
-    const th = Math.min(u(104), (a.y + a.h - ty0 - u(40)) / rows);
-    TREATS.forEach((t, i) => {
-      const x = a.x + (i % cols) * tw;
-      const y = ty0 + u(16) + Math.floor(i / cols) * th;
-      const have = s.store[t] ?? 0;
-      const fav = def.fav === t;
-      const tile = this.add.graphics();
-      tile.fillStyle(have > 0 ? 0xffffff : 0xebe2cd, 1);
-      tile.fillRoundedRect(x + u(3), y + u(3), tw - u(6), th - u(6), u(12));
-      if (fav) {
-        tile.lineStyle(u(3), C.gold, 1);
-        tile.strokeRoundedRect(x + u(3), y + u(3), tw - u(6), th - u(6), u(12));
+    const tag = this.add.container(0, 0);
+    const name = text(this, 0, 0, def.name, 16, hex(C.ink), 700).setOrigin(0, 0.5);
+    const tw = name.width + u(50);
+    const tg = this.add.graphics();
+    tg.fillStyle(C.cream, 0.97);
+    tg.fillRoundedRect(-tw / 2, -u(16), tw, u(32), u(16));
+    drawMoodFace(tg, -tw / 2 + u(19), 0, u(24), mood);
+    name.setX(-tw / 2 + u(36));
+    tag.add([tg, name]);
+
+    const box = this.add.container(0, 0);
+    // Its favourite first (also when there is none, to show what to bake), then the other treats the family has
+    const treats = [def.fav, ...TREATS.filter((t) => t !== def.fav && s.store[t] > 0)];
+    const n = treats.length + 1;
+    const cols = Math.min(n, this.scale.width / DPR < 500 ? 4 : 7);
+    const r = u(27);
+    const cw = u(66);
+    const ch = u(80);
+    const spot = (i: number) => {
+      const row = Math.floor(i / cols);
+      const inRow = Math.min(cols, n - row * cols);
+      return { x: ((i % cols) - (inRow - 1) / 2) * cw, y: row * ch + r };
+    };
+    const round = (i: number, o: { fill: number; ring?: number; label?: string; count?: number; off?: boolean }, go: () => void) => {
+      const { x, y } = spot(i);
+      const g = this.add.graphics();
+      g.fillStyle(0x000000, 0.18);
+      g.fillCircle(x, y + u(3), r);
+      g.fillStyle(o.fill, 1);
+      g.fillCircle(x, y, r);
+      if (o.ring != null) {
+        g.lineStyle(u(3.5), o.ring, 1);
+        g.strokeCircle(x, y, r);
       }
-      c.add(tile);
-      c.add(itemIcon(this, t, x + tw / 2, y + th * 0.36, Math.min(u(44), th * 0.46)));
-      c.add(text(this, x + tw / 2, y + th * 0.7, have > 0 ? `${have}` : '0', 15, have > 0 ? hex(C.ink) : '#9a8a72', 700));
-      if (fav) c.add(text(this, x + tw / 2, y + th * 0.88, 'Favourite', 11, '#b07a12', 700));
-      else c.add(text(this, x + tw / 2, y + th * 0.88, `+${treatLift(id, t)}`, 11, '#8a7a62', 700));
-      const hit = this.add.zone(x + tw / 2, y + th / 2, tw - u(6), th - u(6)).setInteractive({ useHandCursor: have > 0 });
+      box.add(g);
+      const hit = this.add.zone(x, y, u(62), u(62)).setInteractive({ useHandCursor: !o.off });
       hit.on('pointerup', () => {
         unlockAudio();
-        if (have <= 0) {
+        go();
+      });
+      box.add(hit);
+      if (o.label) {
+        const t = text(this, x, y + u(40), o.label, 13, hex(C.cream), 700);
+        t.setStroke(hex(0x3a2a1a), u(4));
+        box.add(t);
+      }
+      return { x, y, g };
+    };
+    const count = (x: number, y: number, k: number) => {
+      const g = this.add.graphics();
+      g.fillStyle(C.ink, 1);
+      g.fillCircle(x + u(20), y - u(20), u(10));
+      box.add([g, text(this, x + u(20), y - u(20), String(k), 12, hex(C.cream), 700)]);
+    };
+
+    const wait = petWait(s, id, store.playerKey(), store.now());
+    const pet = round(0, { fill: wait > 0 ? 0xcfc4ad : 0x3f9a4a, label: wait > 0 ? `in ${mins(wait)}` : 'Pet', off: wait > 0 }, () => {
+      if (petWait(store.s, id, store.playerKey(), store.now()) > 0) {
+        sfx.nope();
+        this.say(`${def.name} was petted a moment ago. Try a treat!`);
+        return;
+      }
+      const res = store.pet(id);
+      if (!res) return;
+      if (res.mood >= HAPPY) sfx.purr();
+      else sfx.meow();
+      this.cheer(id);
+      this.say(res.purrs ? `${def.name} purrs! +${res.purrs} purr` : res.mood > mood ? `${def.name} feels ${MOODS[res.mood]} now` : `${def.name} enjoyed that. A treat would cheer it up more!`);
+    });
+    drawPaw(pet.g, pet.x, pet.y, u(30), wait > 0 ? 0x8a7a62 : C.cream);
+
+    treats.forEach((t, i) => {
+      const have = s.store[t];
+      const fav = t === def.fav;
+      const b = round(i + 1, { fill: have > 0 ? 0xffffff : 0xebe2cd, ring: fav ? C.gold : undefined, label: fav ? 'Loves' : undefined, off: have <= 0 }, () => {
+        if (store.s.store[t] <= 0) {
           sfx.nope();
-          const r = RECIPES.find((x) => x.treat === t)!;
-          this.say(`No ${itemName(t, 2)} yet. Bake ${r.name.toLowerCase()} in the kitchen!`);
+          this.say(`No ${itemName(t, 2)} yet. Bake ${RECIPES.find((x) => x.treat === t)!.name.toLowerCase()} in the kitchen!`);
           return;
         }
-        const r = store.feedCat(id, t);
-        if (!r) return;
+        const res = store.feedCat(id, t);
+        if (!res) return;
         sfx.meow();
-        if (r.fav) sfx.purr();
+        if (res.fav) sfx.purr();
         this.cheer(id);
-        this.open('cat');
-        this.say(r.fav ? `${def.name} loves it! ${MOODS[r.mood]} · +${r.purrs} purrs` : `${def.name} feels ${MOODS[r.mood]} · +${r.purrs} purr`);
+        this.say(res.fav ? `${def.name} loves it! ${MOODS[res.mood]} · +${res.purrs} purrs` : `${def.name} feels ${MOODS[res.mood]} · +${res.purrs} purr`);
       });
-      c.add(hit);
+      const pic = itemIcon(this, t, b.x, b.y, u(36));
+      if (have <= 0) pic.setAlpha(0.5);
+      box.add(pic);
+      count(b.x, b.y, have);
     });
-    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(14), 'Bake treats in the farmhouse kitchen', 12, hex(0x8a7a62), 600));
+    return { tag, box, w: cols * cw, h: Math.ceil(n / cols) * ch };
+  }
+
+  /** Lord Snorbaard's speech bubble: the build he wants now, with a tile per item to give. Its top middle is at (0, 0). */
+  private buildBubble() {
+    const s = store.s;
+    const W = this.scale.width;
+    const cur = currentBuild(s);
+    const def = PROJECTS.find((p) => p.id === cur);
+    const need = Object.entries(def?.need ?? {}) as [ItemId, number][];
+    const cols = Math.min(need.length, W / DPR >= 660 ? 6 : 3);
+    const w = Math.min(W - u(20), u(Math.max(330, cols * 104 + 18)));
+    const left = -w / 2 + u(16);
+    const wrap = w - u(32);
+
+    const tag = this.add.container(0, 0);
+    const tip = this.add.graphics();
+    tip.fillStyle(C.cream, 1);
+    tip.fillTriangle(-u(11), u(1), u(11), u(1), 0, -u(14));
+    tag.add(tip);
+
+    const box = this.add.container(0, 0);
+    const bg = this.add.graphics();
+    box.add(bg);
+    const line = (x: number, y: number, str: string, size: number, color: string, weight = 700) => {
+      const t = text(this, x, y, str, size, color, weight).setOrigin(0, 0).setAlign('left');
+      t.setWordWrapWidth(wrap, true);
+      box.add(t);
+      return t;
+    };
+    const card = (h: number) => {
+      bg.fillStyle(0x000000, 0.18);
+      bg.fillRoundedRect(-w / 2, u(4), w, h, u(20));
+      bg.fillStyle(C.cream, 1);
+      bg.fillRoundedRect(-w / 2, 0, w, h, u(20));
+      // Swallow taps on the card, so the farmer does not walk there
+      box.addAt(this.add.zone(0, h / 2, w, h).setInteractive(), 1);
+      return { tag, box, w, h };
+    };
+    if (!def) {
+      const t = line(left, u(16), 'Everything is built! Lord Snorbaard is very pleased.', 15, '#2e7d32');
+      return card(t.height + u(32));
+    }
+
+    line(left, u(12), def.name, 18, hex(C.ink));
+    const art = this.add.graphics();
+    box.add(art);
+    // Purrs needed (kept, not spent)
+    const purrsOk = s.purrs >= def.purrs;
+    const pt = text(this, w / 2 - u(16), u(23), `${Math.min(s.purrs, def.purrs)}/${def.purrs}`, 15, purrsOk ? '#2e7d32' : '#8a5a3a', 700).setOrigin(1, 0.5);
+    drawPaw(art, pt.x - pt.width - u(14), u(23), u(20));
+    box.add(pt);
+    const story = line(left, u(38), `“${def.story}”`, 13, hex(0x6b5a45), 600);
+    const reward = line(left, story.y + story.height + u(3), def.reward, 13, '#2e7d32');
+
+    // One tile per item: tap it to give what the storehouse has
+    const top = reward.y + reward.height + u(10);
+    const gap = u(6);
+    const tw = (w - u(24) - gap * (cols - 1)) / cols;
+    const th = u(88);
+    need.forEach(([id, n], i) => {
+      const x = -w / 2 + u(12) + (i % cols) * (tw + gap);
+      const y = top + Math.floor(i / cols) * (th + gap);
+      const more = stillNeeds(s, def.id, id);
+      const can = more > 0 && s.store[id] > 0;
+      art.fillStyle(more === 0 ? 0xd6ecc4 : can ? 0xffffff : 0xebe2cd, 1);
+      art.fillRoundedRect(x, y, tw, th, u(14));
+      if (can) {
+        art.lineStyle(u(3), 0x3f9a4a, 1);
+        art.strokeRoundedRect(x, y, tw, th, u(14));
+      }
+      box.add(itemIcon(this, id, x + tw / 2, y + u(27), u(36)));
+      box.add(text(this, x + tw / 2, y + u(55), `${n - more}/${n}`, 14, more === 0 ? '#2e7d32' : hex(C.ink), 700));
+      box.add(text(this, x + tw / 2, y + u(74), more === 0 ? 'Done' : can ? 'Give' : `have ${s.store[id]}`, 13, more === 0 || can ? '#2e7d32' : '#8a7a62', 700));
+      const hit = this.add.zone(x + tw / 2, y + th / 2, tw, th).setInteractive({ useHandCursor: can });
+      hit.on('pointerup', () => {
+        unlockAudio();
+        if (!can) {
+          sfx.nope();
+          this.say(more === 0 ? 'That part is done!' : whereFrom(id));
+          return;
+        }
+        const given = store.give(def.id, id);
+        if (store.s.projects[def.id]?.done) {
+          sfx.fanfare();
+          this.say(`${def.name}: finished! ${def.reward}.`);
+        } else {
+          sfx.wish();
+          if (given) this.say(`Gave ${given} ${itemName(id, given)}`);
+        }
+      });
+      box.add(hit);
+    });
+    const rows = Math.ceil(need.length / cols);
+    const fy = top + rows * th + (rows - 1) * gap + u(9);
+    const built = PROJECTS.filter((p) => s.projects[p.id]?.done).length;
+    const next = PROJECTS[PROJECTS.indexOf(def) + 1];
+    const onlyPurrs = !purrsOk && need.every(([id]) => stillNeeds(s, def.id, id) === 0);
+    const foot = onlyPurrs ? 'Pet the cats and give them treats to earn purrs' : `Built ${built} of ${PROJECTS.length}${next ? `  ·  Next: ${next.name}` : ''}`;
+    const ft = text(this, 0, fy, foot, 12, onlyPurrs ? '#8a5a3a' : hex(0x6b5a45), 700).setOrigin(0.5, 0);
+    box.add(ft);
+    return card(fy + ft.height + u(12));
   }
 
   /** Tell the farm the cat was cheered up, so it looks up and sends little hearts. */
@@ -1135,129 +1204,6 @@ export class UIScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * Lord Snorbaard's builds, done one after another. Finished builds are short rows with a tick,
-   * the one he wants now is a full card with a tile per item to give, and later ones wait their turn.
-   */
-  private fillProjects(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
-    const s = store.s;
-    const cur = currentBuild(s);
-    const small = u(30);
-    const gap = u(6);
-    const curIdx = cur ? PROJECTS.findIndex((p) => p.id === cur) : PROJECTS.length;
-    const others = PROJECTS.length - (cur ? 1 : 0);
-    // On a short screen (a phone on its side) the other builds fold into one line under the card
-    const roomy = !cur || a.h - others * (small + gap) - gap >= u(210);
-    if (!roomy) {
-      const built = PROJECTS.filter((p) => s.projects[p.id]?.done).length;
-      const next = PROJECTS[curIdx + 1];
-      this.buildCard(c, PROJECTS[curIdx], { x: a.x, y: a.y, w: a.w, h: a.h - small - gap });
-      c.add(text(this, a.x + a.w / 2, a.y + a.h - small / 2, `Built ${built} of ${PROJECTS.length}${next ? ` · Next: ${next.name}` : ''}`, 13, hex(0x6b5a45), 700));
-      return;
-    }
-    const cardH = cur ? a.h - others * (small + gap) - gap : 0;
-    let y = a.y;
-    PROJECTS.forEach((def, i) => {
-      if (def.id !== cur) {
-        const done = i < curIdx || !!s.projects[def.id]?.done;
-        const bg = this.add.graphics();
-        bg.fillStyle(done ? 0xe9f5d8 : 0xefe6d2, 1);
-        bg.fillRoundedRect(a.x, y, a.w, small, u(10));
-        c.add(bg);
-        c.add(text(this, a.x + u(12), y + small / 2, `${done ? '✓ ' : ''}${def.name}`, 14, done ? '#2e7d32' : '#9a8a72', 700).setOrigin(0, 0.5));
-        const note = text(this, a.x + a.w - u(10), y + small / 2, done ? 'Built' : 'Later', 12, done ? '#2e7d32' : '#9a8a72', 600).setOrigin(1, 0.5);
-        c.add(note);
-        y += small + gap;
-        return;
-      }
-      this.buildCard(c, def, { x: a.x, y, w: a.w, h: cardH });
-      y += cardH + gap;
-    });
-    if (!cur) {
-      c.add(text(this, a.x + a.w / 2, y + u(30), 'Everything is built! Lord Snorbaard is very pleased.', 15, '#2e7d32', 700).setWordWrapWidth(a.w, true));
-    }
-  }
-
-  /** The card of the build Lord Snorbaard wants now. */
-  private buildCard(c: Phaser.GameObjects.Container, def: (typeof PROJECTS)[number], r: { x: number; y: number; w: number; h: number }) {
-    const s = store.s;
-    const st = s.projects[def.id];
-    const bg = this.add.graphics();
-    bg.fillStyle(0xfff3c4, 1);
-    bg.fillRoundedRect(r.x, r.y, r.w, r.h, u(16));
-    bg.lineStyle(u(2.5), C.gold, 1);
-    bg.strokeRoundedRect(r.x, r.y, r.w, r.h, u(16));
-    c.add(bg);
-    c.add(text(this, r.x + u(14), r.y + u(20), def.name, 17, hex(C.ink), 700).setOrigin(0, 0.5));
-    // Purrs needed (kept, not spent)
-    const hg = this.add.graphics();
-    drawPaw(hg, r.x + r.w - u(70), r.y + u(20), u(18));
-    c.add(hg);
-    const purrsOk = s.purrs >= def.purrs;
-    c.add(text(this, r.x + r.w - u(58), r.y + u(20), `${Math.min(s.purrs, def.purrs)}/${def.purrs}`, 14, purrsOk ? '#2e7d32' : '#8a5a3a', 700).setOrigin(0, 0.5));
-    const story = text(this, r.x + u(14), r.y + u(36), `“${def.story}”`, 13, hex(0x6b5a45), 600).setOrigin(0, 0);
-    story.setWordWrapWidth(r.w - u(28), true).setAlign('left');
-    c.add(story);
-    const reward = text(this, r.x + u(14), r.y + u(42) + story.height, `Reward: ${def.reward}`, 12, '#2e7d32', 700).setOrigin(0, 0);
-    reward.setWordWrapWidth(r.w - u(28), true).setAlign('left');
-    c.add(reward);
-
-    // Progress bar
-    const need = Object.entries(def.need) as [ItemId, number][];
-    const total = need.reduce((t, [, n]) => t + n, 0);
-    const got = need.reduce((t, [id, n]) => t + Math.min(n, st?.got[id] ?? 0), 0);
-    const barY = reward.y + reward.height + u(10);
-    const bar = this.add.graphics();
-    bar.fillStyle(0xe2d6bd, 1);
-    bar.fillRoundedRect(r.x + u(14), barY, r.w - u(28), u(12), u(6));
-    bar.fillStyle(C.gold, 1);
-    const pw = (r.w - u(28)) * (got / total);
-    if (pw > 0) bar.fillRoundedRect(r.x + u(14), barY, Math.max(pw, u(12)), u(12), u(6));
-    c.add(bar);
-
-    // One tile per item: tap it to give what the storehouse has
-    const foot = purrsOk ? u(6) : u(24);
-    const cols = Math.min(need.length, r.w / DPR < 400 ? 3 : 6);
-    const rows = Math.ceil(need.length / cols);
-    const tw = (r.w - u(20)) / cols;
-    const top = barY + u(20);
-    const th = Math.min(u(92), (r.y + r.h - top - foot) / rows - u(4));
-    need.forEach(([id, n], k) => {
-      const tx = r.x + u(10) + (k % cols) * tw;
-      const ty = top + Math.floor(k / cols) * (th + u(4));
-      const left = stillNeeds(s, def.id, id);
-      const can = left > 0 && s.store[id] > 0;
-      const tile = this.add.graphics();
-      tile.fillStyle(left === 0 ? 0xd6ecc4 : can ? 0xffffff : 0xebe2cd, 1);
-      tile.fillRoundedRect(tx + u(3), ty, tw - u(6), th, u(12));
-      if (can) {
-        tile.lineStyle(u(2.5), 0x3f9a4a, 1);
-        tile.strokeRoundedRect(tx + u(3), ty, tw - u(6), th, u(12));
-      }
-      c.add(tile);
-      c.add(itemIcon(this, id, tx + tw / 2, ty + th * 0.34, Math.min(u(38), th * 0.45)));
-      c.add(text(this, tx + tw / 2, ty + th * 0.7, `${n - left}/${n}`, 13, left === 0 ? '#2e7d32' : hex(C.ink), 700));
-      if (can) c.add(text(this, tx + tw / 2, ty + th * 0.88, 'Give', 11, '#2e7d32', 700));
-      else if (left > 0) c.add(text(this, tx + tw / 2, ty + th * 0.88, `have ${s.store[id]}`, 10, '#8a7a62', 600));
-      const hit = this.add.zone(tx + tw / 2, ty + th / 2, tw - u(6), th).setInteractive({ useHandCursor: can });
-      hit.on('pointerup', () => {
-        if (!can) {
-          sfx.nope();
-          this.say(left === 0 ? 'That part is done!' : whereFrom(id));
-          return;
-        }
-        const given = store.give(def.id, id);
-        if (store.s.projects[def.id]?.done) sfx.fanfare();
-        else sfx.wish();
-        this.open('projects');
-        if (store.s.projects[def.id]?.done) this.say(`${def.name}: finished! ${def.reward}.`);
-        else if (given) this.say(`Gave ${given} ${itemName(id, given)}`);
-      });
-      c.add(hit);
-    });
-    if (!purrsOk) c.add(text(this, r.x + r.w / 2, r.y + r.h - u(14), 'Pet the cats and give them treats to earn purrs', 12, '#8a5a3a', 700));
-  }
-
   /** A short message across the top of the screen. */
   /** A big message in the middle of the screen, for big moments in the woods. */
   banner(msg: string, ms = 2600) {
@@ -1281,10 +1227,8 @@ export class UIScene extends Phaser.Scene {
 
 function titleFor(k: PanelKind) {
   if (k === 'family') return store.code ? `Family farm · ${store.code}` : 'Family';
-  if (k === 'projects') return "Lord Snorbaard's builds";
   if (k === 'settings') return 'Settings';
   if (k === 'updates') return 'Updates';
-  if (k === 'cats') return 'The farm cats';
   return k === 'store' ? 'Family storehouse' : 'Choose seeds';
 }
 
@@ -1300,9 +1244,16 @@ function mins(ms: number) {
 /** Where a family member is, in the family panel. */
 const WHERE = { farm: 'on the farm now', woods: 'in Die Bos now', palace: 'at the palace now' } as const;
 
+/** Who this cat is and what it loves, while the farmer stands by it. */
+function catHint(id: CatId) {
+  const d = catDef(id)!;
+  return `${d.name} is ${d.personality} and loves ${itemName(d.fav, 2)}${d.tip ? `. ${d.tip}` : ''}`;
+}
+
 function palaceHint(s: FarmState) {
   if (s.projects.palace?.done) return "Lord Snorbaard's palace: follow the carpet down to go home";
-  return 'Tap the building site to help build the palace';
+  if (currentBuild(s) !== 'palace') return 'Lord Snorbaard has other builds to finish before his palace';
+  return 'Walk up to the building site to help build the palace';
 }
 
 function woodsHint(tool: string | null) {
@@ -1318,13 +1269,13 @@ function hintFor(s: FarmState) {
   const now = store.now();
   const cats = store.cats();
   const sulky = cats.find((id) => store.mood(id) === 0);
-  if (sulky) return `${catDef(sulky)!.name} is sulky: tap ${catDef(sulky)!.name} to cheer it up`;
-  if (cats.some((id) => giftReady(s, id, now))) return 'A happy cat left a gift: tap the parcel';
+  if (sulky) return `${catDef(sulky)!.name} is sulky: find ${catDef(sulky)!.name} to cheer it up`;
+  if (cats.some((id) => giftReady(s, id, now))) return 'A happy cat left a gift: walk to the parcel';
   if (plots.some((p) => p.crop && p.stage === 2))
     return store.tool === 'scythe' ? 'Walk over the sparkling crops to harvest them' : 'Crops are ripe: hold the scythe and walk over them';
   const hasTreat = TREATS.some((t) => s.store[t] > 0);
   const sad = cats.find((id) => store.mood(id) < HAPPY);
-  if (sad && hasTreat) return `Give ${catDef(sad)!.name} a treat: tap ${catDef(sad)!.name}`;
+  if (sad && hasTreat) return `Give ${catDef(sad)!.name} a treat: walk up to ${catDef(sad)!.name}`;
   if (sad && RECIPES.some((r) => store.canCook(r))) return 'Bake a cat treat in the farmhouse kitchen';
   const thirsty = plots.some((p) => p.crop && p.stage < 2 && p.wateredAt == null);
   if (thirsty && s.water === 0) return 'Your can is empty: walk to the well to fill it';
@@ -1332,12 +1283,12 @@ function hintFor(s: FarmState) {
   if (thirsty) return 'Walk over the crops with a drop to water them';
   if (plots.some((p) => !p.crop) && plots.filter((p) => p.crop).length < 6)
     return store.tool === 'seeds' ? 'Walk over empty soil to plant seeds' : 'Tap the seed bag to hold it, then walk over empty soil';
-  if (canGiveAny(s)) return 'Lord Snorbaard can use what is in the storehouse: tap him';
+  if (canGiveAny(s)) return 'Lord Snorbaard can use what is in the storehouse: walk up to him';
   const cur = currentBuild(s);
   const def = cur && PROJECTS.find((p) => p.id === cur);
   const miss = def && (Object.keys(def.need) as ItemId[]).find((id) => stillNeeds(s, def.id, id) > 0 && s.store[id] <= 0);
   if (miss && Math.floor(Date.now() / 20000) % 2 === 0) return `For Lord Snorbaard: ${whereFrom(miss)}`;
-  const tips = ['Crops are growing. Try fishing at the pond!', 'Bake cat treats in the kitchen', 'Pet the cats: tap a cat', 'Ring the bell for Crop Swap', 'Feed the chickens corn, then hunt for eggs in the pen'];
+  const tips = ['Crops are growing. Try fishing at the pond!', 'Bake cat treats in the kitchen', 'Pet the cats: walk up to a cat', 'Ring the bell for Crop Swap', 'Feed the chickens corn, then hunt for eggs in the pen'];
   return tips[Math.floor(Date.now() / 20000) % tips.length];
 }
 

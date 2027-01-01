@@ -21,8 +21,8 @@ export interface CatDef {
   name: string;
   coat: CatCoat;
   personality: Personality;
-  /** A few words about the cat, for its card. */
-  about: string;
+  /** Something worth knowing about looking after it, shown when a farmer stands by it. */
+  tip?: string;
   fav: TreatKind;
   /** Where it likes to be (tiles). It naps here and wanders close by. */
   home: { x: number; y: number };
@@ -36,7 +36,6 @@ export const CATS: CatDef[] = [
     name: 'Mielie',
     coat: { body: 0xf2a04e, dark: 0xc96f28, belly: 0xfff1dc, eye: 0x6aa84f, pattern: 'tabby' },
     personality: 'lazy',
-    about: 'Lazy. Naps in the sun all day.',
     fav: 'puree',
     home: { x: 15.5, y: 7.4 },
     pace: 1.5,
@@ -46,7 +45,6 @@ export const CATS: CatDef[] = [
     name: 'Koekie',
     coat: { body: 0xf3e2c4, dark: 0xd6b98c, belly: 0xfffaf0, eye: 0x5a8fd0, pattern: 'plain' },
     personality: 'greedy',
-    about: 'Greedy. Every treat makes Koekie extra happy.',
     fav: 'biscuit',
     home: { x: 18.6, y: 6.6 },
     pace: 0.75,
@@ -56,7 +54,6 @@ export const CATS: CatDef[] = [
     name: 'Vlekkie',
     coat: { body: 0xfdfaf4, dark: 0x9a6a40, belly: 0xffffff, eye: 0xe0a82e, pattern: 'patches' },
     personality: 'curious',
-    about: 'Curious. Follows farmers to see what they do.',
     fav: 'tart',
     home: { x: 11.5, y: 9 },
     pace: 1,
@@ -66,7 +63,7 @@ export const CATS: CatDef[] = [
     name: 'Skaduwee',
     coat: { body: 0x3a3440, dark: 0x25212a, belly: 0x4a4352, eye: 0xf2d43b, pattern: 'plain' },
     personality: 'shy',
-    about: 'Shy. Stand still and Skaduwee comes closer.',
+    tip: 'Stand still and it comes closer',
     fav: 'custard',
     home: { x: 5.2, y: 17.6 },
     pace: 1,
@@ -76,7 +73,7 @@ export const CATS: CatDef[] = [
     name: 'Hertog',
     coat: { body: 0x9aa3ad, dark: 0x6d7682, belly: 0xffffff, eye: 0x7fc6a4, pattern: 'bib' },
     personality: 'proud',
-    about: 'Proud. Only its favourite treat cheers it up a lot.',
+    tip: 'Only that cheers it up a lot',
     fav: 'fishcake',
     home: { x: 20.5, y: 11.4 },
     pace: 1,
