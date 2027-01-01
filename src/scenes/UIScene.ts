@@ -5,7 +5,7 @@ import { DPR, FONT } from '../config';
 import { store, EMOTES, mapOf } from '../game/store';
 import { stillNeeds, currentBuild, petWait } from '../game/state';
 import { PROJECTS } from '../game/projects';
-import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER, TREATS, RECIPES } from '../game/items';
+import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER, TREATS, RECIPES, Recipe, CookStep } from '../game/items';
 import { CatId, catDef, MOODS, HAPPY } from '../game/cats';
 import { drawMoodFace, drawPaw } from '../art/cats';
 import { CritterSprite } from '../art/characters';
@@ -20,6 +20,9 @@ import type { FeedItem } from '../net/remote';
 import { LIVE_NAME, LIVE_SCENE } from '../net/live';
 import type { FarmScene, Near } from './FarmScene';
 import { loadLook } from '../save';
+import { canPlayTogether } from './mini';
+import { cooking } from '../game/cooking';
+import { STEPS } from '../world/kitchen';
 import { askReset } from '../reset';
 import { updates, onUpdates, checkForUpdates, applyUpdate } from '../update';
 
@@ -722,7 +725,7 @@ export class UIScene extends Phaser.Scene {
     const sig = this.nearSig(near);
     if (this.nearParts?.sig !== sig) {
       this.dropNear();
-      const parts = near.kind === 'cat' ? this.catButtons(near.id) : near.kind === 'shed' ? this.shedButtons() : this.buildBubble();
+      const parts = near.kind === 'cat' ? this.catButtons(near.id) : near.kind === 'shed' ? this.shedButtons() : near.kind === 'book' ? this.recipeCard() : near.kind === 'step' ? this.stepButton(near.step) : this.buildBubble();
       parts.tag.setDepth(21);
       parts.box.setDepth(20);
       this.nearParts = { ...parts, sig };
@@ -761,6 +764,8 @@ export class UIScene extends Phaser.Scene {
       const wait = petWait(s, near.id, store.playerKey(), store.now());
       return `${size}|${near.id}|${store.mood(near.id)}|${wait > 0 ? mins(wait) : ''}|${TREATS.map((t) => s.store[t]).join()}`;
     }
+    if (near.kind === 'book') return `${size}|book|${this.bakeTogether}|${canPlayTogether()}|${ITEM_IDS.map((id) => s.store[id]).join()}`;
+    if (near.kind === 'step') return `${size}|${near.step}`;
     if (near.kind === 'shed') return `${size}|shed|${store.tool}|${s.seed}|${s.water}`;
     const cur = currentBuild(s);
     const need = cur ? (Object.keys(PROJECTS.find((p) => p.id === cur)!.need) as ItemId[]) : [];
@@ -930,6 +935,144 @@ export class UIScene extends Phaser.Scene {
       }),
     );
     return { tag: this.add.container(0, 0), box, w: rows[0].length * cw, h: rows.length * ch };
+  }
+
+  /** At a table or the oven in the kitchen: one round button to do the next step there. */
+  private stepButton(step: CookStep) {
+    const box = this.add.container(0, 0);
+    const r = u(31);
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.18);
+    g.fillCircle(0, r + u(3), r);
+    g.fillStyle(0x3f9a4a, 1);
+    g.fillCircle(0, r, r);
+    if (step === 'chop') {
+      // A knife
+      g.fillStyle(C.cream, 1);
+      g.fillPoints([[-18, 5], [4, -11], [9, -5], [-9, 9]].map(([x, y]) => ({ x: u(x), y: r + u(y) })) as Phaser.Math.Vector2[], true);
+      g.lineStyle(u(6), C.woodDark, 1);
+      g.lineBetween(u(8), r - u(9), u(18), r - u(16));
+    } else if (step === 'stir') {
+      // A paw that runs around
+      g.lineStyle(u(5), C.cream, 1);
+      g.beginPath();
+      g.arc(0, r, u(15), -2.4, 2.2);
+      g.strokePath();
+      g.fillStyle(C.cream, 1);
+      g.fillCircle(Math.cos(2.2) * u(15), r + Math.sin(2.2) * u(15), u(6));
+    } else {
+      // A flame
+      g.fillStyle(C.fireLight, 1);
+      g.fillCircle(0, r + u(6), u(12));
+      g.fillTriangle(-u(11), r + u(2), u(11), r + u(2), u(2), r - u(20));
+      g.fillStyle(C.roof, 1);
+      g.fillCircle(0, r + u(9), u(6));
+    }
+    const t = text(this, 0, r * 2 + u(14), STEPS[step].button, 15, hex(C.cream), 700);
+    t.setStroke(hex(0x3a2a1a), u(4));
+    const hit = this.add.zone(0, r, u(70), u(70)).setInteractive({ useHandCursor: true });
+    hit.on('pointerup', () => {
+      unlockAudio();
+      sfx.tap();
+      (this.scene.get('Farm') as FarmScene).goMini('Kitchen', { step: true });
+    });
+    box.add([g, t, hit]);
+    return { tag: this.add.container(0, 0), box, w: u(70), h: u(92) };
+  }
+
+  /** Picking a recipe to bake with the family. */
+  private bakeTogether = false;
+
+  /** The recipe book: a tile for each cat treat, with what it needs. Its top middle is at (0, 0). */
+  private recipeCard() {
+    const sw = this.scale.width / DPR;
+    const sh = this.scale.height / DPR;
+    const tog = canPlayTogether();
+    if (!tog) this.bakeTogether = false;
+    const cols = sw >= 620 ? 3 : 2;
+    const rows = Math.ceil(RECIPES.length / cols);
+    const w = Math.min(sw - 20, cols === 3 ? 660 : 400);
+    const rest = 48 + 8 + (tog ? 60 : 0);
+    const rowH = Phaser.Math.Clamp((sh - 24 - rest) / rows, 64, 104);
+    const h = rest + rows * rowH;
+
+    const tag = this.add.container(0, 0);
+    const tip = this.add.graphics();
+    tip.fillStyle(C.cream, 1);
+    tip.fillTriangle(-u(11), u(1), u(11), u(1), 0, -u(14));
+    tag.add(tip);
+    const box = this.add.container(0, 0);
+    const bg = this.add.graphics();
+    bg.fillStyle(0x000000, 0.18);
+    bg.fillRoundedRect(-u(w / 2), u(4), u(w), u(h), u(20));
+    bg.fillStyle(C.cream, 1);
+    bg.fillRoundedRect(-u(w / 2), 0, u(w), u(h), u(20));
+    // Swallow taps on the card, so the farmer does not walk there
+    box.add([bg, this.add.zone(0, u(h / 2), u(w), u(h)).setInteractive()]);
+    box.add(text(this, 0, u(26), this.bakeTogether ? 'What shall we bake together?' : 'Which cat treat shall we bake?', w < 350 ? 18 : 20, hex(C.ink), 700));
+    const colW = (w - 16) / cols;
+    RECIPES.forEach((r, i) => {
+      box.add(this.recipeTile(r, -w / 2 + 8 + (i % cols) * colW + 3, 48 + Math.floor(i / cols) * rowH + 3, colW - 6, rowH - 6));
+    });
+    if (tog) {
+      const on = this.bakeTogether;
+      box.add(button(this, 0, u(h - 34), on ? 'Bake alone' : 'Bake together', () => {
+        unlockAudio();
+        sfx.tap();
+        this.bakeTogether = !on;
+      }, { w: 220, size: 18, fill: on ? 0xe9ddc4 : 0x3f9a4a, color: on ? hex(C.ink) : hex(C.cream) }));
+    }
+    return { tag, box, w: u(w), h: u(h) };
+  }
+
+  /** One recipe to tap: the treat, its name and what it needs. In CSS pixels. */
+  private recipeTile(r: Recipe, x: number, y: number, w: number, h: number) {
+    const ok = store.canCook(r);
+    const bg = this.add.graphics();
+    bg.fillStyle(ok ? 0xe9f5d8 : 0xf1e8d4, 1);
+    bg.fillRoundedRect(u(x), u(y), u(w), u(h), u(14));
+    const objs: Phaser.GameObjects.GameObject[] = [bg];
+    const icon = Math.min(48, h * 0.55);
+    objs.push(itemIcon(this, r.treat, u(x + 8 + icon / 2), u(y + h * 0.36), u(icon)));
+    const nameW = w - icon - 20;
+    const name = text(this, u(x + 12 + icon + nameW / 2), u(y + h * 0.34), r.name, h < 76 ? 13 : 15, hex(C.ink), 700);
+    name.setWordWrapWidth(u(nameW), true);
+    objs.push(name);
+    const needs = Object.entries(r.need) as [ItemId, number][];
+    const slot = Math.min(56, (w - 8) / needs.length);
+    needs.forEach(([id, n], j) => {
+      const nx = x + w / 2 + (j - (needs.length - 1) / 2) * slot;
+      const have = store.s.store[id];
+      objs.push(itemIcon(this, id, u(nx - 13), u(y + h * 0.81), u(Math.min(24, h * 0.3))));
+      objs.push(text(this, u(nx + 11), u(y + h * 0.81), `${Math.min(have, n)}/${n}`, 13, have >= n ? '#2e7d32' : '#8a5a3a', 700));
+    });
+    const hit = this.add.zone(u(x + w / 2), u(y + h / 2), u(w), u(h)).setInteractive({ useHandCursor: ok });
+    let down = false; // the tap must begin here too, not where the farmer walked up
+    hit.on('pointerdown', () => (down = true));
+    hit.on('pointerout', () => (down = false));
+    hit.on('pointerup', () => {
+      if (!down) return;
+      down = false;
+      unlockAudio();
+      const short = needs.find(([id, n]) => store.s.store[id] < n);
+      if (short) {
+        sfx.nope();
+        const n = short[1] - store.s.store[short[0]];
+        this.say(`Need ${n} more ${itemName(short[0], n)}`);
+        return;
+      }
+      const farm = this.scene.get('Farm') as FarmScene;
+      if (this.bakeTogether) {
+        sfx.tap();
+        this.bakeTogether = false;
+        farm.goMini('Kitchen', { host: RECIPES.indexOf(r) });
+      } else if (cooking.start(r)) {
+        sfx.plant();
+        farm.closeNear();
+      }
+    });
+    objs.push(hit);
+    return objs;
   }
 
   /** Lord Snorbaard's speech bubble: the build he wants now, with a tile per item to give. Its top middle is at (0, 0). */
@@ -1173,7 +1316,7 @@ function mins(ms: number) {
 }
 
 /** Where a family member is, in the family panel. */
-const WHERE = { farm: 'on the farm now', woods: 'in Die Bos now', palace: 'at the palace now' } as const;
+const WHERE = { farm: 'on the farm now', woods: 'in Die Bos now', palace: 'at the palace now', kitchen: 'in the kitchen now' } as const;
 
 /** Where to find an item the storehouse has none of. */
 function whereFrom(id: ItemId) {

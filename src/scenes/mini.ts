@@ -192,6 +192,12 @@ export class Together {
     this.follow();
   }
 
+  /** The game goes on outside this scene (the kitchen map): stop following it, without leaving it. */
+  letGo() {
+    this.active = false;
+    this.clear();
+  }
+
   private say(msg: string) {
     const sc = this.scene;
     const t = text(sc, sc.scale.width / 2, sc.scale.height - u(50), msg, 16, hex(C.cream), 700).setDepth(60);

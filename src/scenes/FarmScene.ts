@@ -3,18 +3,22 @@ import { TILE, WALK_SPEED, FONT, DPR } from '../config';
 import { C, hex } from '../art/palette';
 import { CRITTERS, SCARVES, CritterSprite } from '../art/characters';
 import { drawGround, drawWoodsGround, drawPalaceGround, drawPenFence, drawPenFront, drawTree, drawProp, drawCrop, drawChicken, drawSheep, drawTrough, drawCob } from '../art/world';
-import { drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
+import { drawItem, drawDrop, drawCan, drawSeedBag, drawScythe, drawSword, drawBow, drawArrow } from '../art/icons';
 import { WEAPONS, WeaponKind, isWeapon, ARROW_SPEED } from '../game/weapons';
 import { WoodsMonsters, Mob } from './woodsMonsters';
 import { WildsNet } from '../net/wilds';
 import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
-import { itemName, ItemId } from '../game/items';
+import { CookStep, itemName, ItemId, RECIPES } from '../game/items';
 import { atFence, headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
-import { BRIDGE, buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
+import { BRIDGE, buildGround, isSolid, Ground, HOUSE_DOOR, KITCHEN_DOOR_COL, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
 import { HENS, WATER_MAX, currentBuild } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
 import { buildPalace, palaceProps } from '../world/palace';
+import { buildKitchen, KITCHEN_PROPS, KOEKIE_HOME, STEPS } from '../world/kitchen';
+import { CHEF_BOX, ChefPose, drawChef, drawDish, drawKitchenProp, drawRoom, ROOM_BOX } from '../art/kitchen';
+import { cooking } from '../game/cooking';
+import type { KitchenData } from './KitchenScene';
 import { loadLook } from '../save';
 import { store, ActResult, EMOTES, EMOTE_MS, mapOf } from '../game/store';
 import { sfx, music, unlockAudio, ANIMAL_SOUNDS } from '../sfx';
@@ -71,9 +75,9 @@ const REACH = T * 0.8;
 /** Walk this close to the edge of the map on the path, and you go to the next map. */
 const EXIT_EDGE = T * 0.6;
 /** Heading of the list of family members on another map. */
-const AWAY_ON: Record<MapId, string> = { farm: 'On the farm', woods: 'In Die Bos', palace: 'At Die Paleis' };
+const AWAY_ON: Record<MapId, string> = { farm: 'On the farm', woods: 'In Die Bos', palace: 'At Die Paleis', kitchen: 'In the kitchen' };
 /** The name shown when you arrive on a map. */
-const MAP_NAME: Record<MapId, string> = { farm: 'Ons Plaas', woods: 'Die Bos', palace: 'Die Paleis' };
+const MAP_NAME: Record<MapId, string> = { farm: 'Ons Plaas', woods: 'Die Bos', palace: 'Die Paleis', kitchen: 'Die Kombuis' };
 
 interface Rect {
   x: number;
@@ -91,7 +95,7 @@ type Job =
   | { kind: 'pen'; rect: Rect };
 
 /** What the farmer stands by: its buttons (a cat) or the build that Lord Snorbaard wants (him, or the place it goes) are shown beside it. */
-export type Near = { kind: 'cat'; id: CatId } | { kind: 'build' | 'shed'; rect: Rect };
+export type Near = { kind: 'cat'; id: CatId } | { kind: 'build' | 'shed' | 'book'; rect: Rect } | { kind: 'step'; step: CookStep; rect: Rect };
 
 /** How far the farmer can step away from what they stand by before its buttons close. */
 const LEAVE = T * 2;
@@ -143,6 +147,9 @@ export class FarmScene extends Phaser.Scene {
   /** The chickens' trough and nest, and the bubble above it when it can be used. */
   private trough: { g: Baked; marker: Baked; y: number } | null = null;
   private bubble?: Phaser.GameObjects.Container;
+  /** In the kitchen: Koekie, the picture over the next place to go, and the food that hops while someone is busy there. */
+  private helper: { g: Baked; x: number; y: number; walkT: number } | null = null;
+  private nextSign: { g: Baked; ring: Phaser.GameObjects.Graphics; x: number; y: number } | null = null;
   private marker!: Phaser.GameObjects.Graphics;
   private highlight!: Phaser.GameObjects.Graphics;
   private tickTimer = 0;
@@ -192,6 +199,10 @@ export class FarmScene extends Phaser.Scene {
     return this.mapId === 'farm';
   }
 
+  private get inKitchen() {
+    return this.mapId === 'kitchen';
+  }
+
   private get inWoods() {
     return this.mapId === 'woods';
   }
@@ -201,11 +212,13 @@ export class FarmScene extends Phaser.Scene {
     store.setMap(this.mapId);
     this.switching = false;
     this.open = store.unlocks();
-    this.ground = this.onFarm ? buildGround(this.open) : this.inWoods ? buildWoods() : buildPalace(this.open);
-    this.props = this.onFarm ? propsFor(this.open) : this.inWoods ? WOODS_PROPS : palaceProps(this.open);
+    this.ground = this.onFarm ? buildGround(this.open) : this.inWoods ? buildWoods() : this.inKitchen ? buildKitchen() : buildPalace(this.open);
+    this.props = this.onFarm ? propsFor(this.open) : this.inWoods ? WOODS_PROPS : this.inKitchen ? KITCHEN_PROPS : palaceProps(this.open);
     this.animals = [];
     this.plots = [];
     this.trough = null;
+    this.helper = null;
+    this.nextSign = null;
     this.target = null;
     this.job = null;
     this.walkKey = '';
@@ -229,9 +242,10 @@ export class FarmScene extends Phaser.Scene {
     this.fitCamera();
     const res = (this.res = resFor(this.cameras.main.zoom));
     const groundKey = `ground:${this.mapId}:${unlockSig(this.open)}`;
-    const ground = baked(this, groundKey, { x: 0, y: 0, w: MAP_W * T, h: MAP_H * T }, res, (g) => {
+    const ground = baked(this, groundKey, this.inKitchen ? ROOM_BOX : { x: 0, y: 0, w: MAP_W * T, h: MAP_H * T }, res, (g) => {
       if (this.onFarm) drawGround(g, this.ground);
       else if (this.inWoods) drawWoodsGround(g, this.ground);
+      else if (this.inKitchen) drawRoom(g);
       else drawPalaceGround(g, this.ground);
     }).setDepth(-10);
     // The ground is the one big texture: let it go with the map, so two maps never sit in memory together
@@ -291,12 +305,18 @@ export class FarmScene extends Phaser.Scene {
       // The palace's tower roofs and flags reach high above it
       const up = p.kind === 'palace' ? T * 2.8 : T * 1.5;
       const box = { x: -T, y: -up, w: (p.w + 2) * T, h: p.h * T + up + T * 0.5 };
-      const g = baked(this, `prop:${this.mapId}:${p.kind}:${p.x}:${p.y}:${p.w}:${p.h}:${fixed}`, box, res, (gr) => drawProp(gr, p, fixed), p.x * T, p.y * T);
+      const g = baked(this, `prop:${this.mapId}:${p.kind}:${p.x}:${p.y}:${p.w}:${p.h}:${fixed}`, box, res, (gr) => (this.inKitchen ? drawKitchenProp(gr, p) : drawProp(gr, p, fixed)), p.x * T, p.y * T);
       g.setDepth((p.y + p.h) * T - 2);
       if (p.kind === 'dummy') this.targets.push({ x: (p.x + 0.5) * T, y: (p.y + 0.5) * T, g, homeX: g.x });
     }
     // Who is on the other maps, shown by each way out
     this.awayTags = this.props.filter((p) => p.kind === 'post' && p.to).map((p) => ({ to: p.to!, tag: this.makeAwayTag((p.x + 0.5) * T, p.y * T - T * 0.35) }));
+    // The farmhouse door, from both sides
+    if (this.onFarm) this.awayTags.push({ to: 'kitchen', tag: this.makeAwayTag((HOUSE_DOOR.col + 0.5) * T, (HOUSE_DOOR.row - 1.45) * T) });
+    if (this.inKitchen) {
+      this.awayTags.push({ to: 'farm', tag: this.makeAwayTag((KITCHEN_DOOR_COL + 0.5) * T, (MAP_H - 1.15) * T) });
+      this.buildKitchenBits();
+    } else this.leaveBaking();
     if (this.onFarm) {
       this.buildFarmBits();
       const cats = (this.cats = new FarmCats(this, this.ground, res));
@@ -374,7 +394,6 @@ export class FarmScene extends Phaser.Scene {
     this.input.on('pointerupoutside', (p: Phaser.Input.Pointer) => this.stickUp(p));
 
     const cam = this.cameras.main;
-    cam.setBounds(0, 0, MAP_W * T, MAP_H * T);
     cam.startFollow(this.player.g, true, 0.12, 0.12);
     this.fitCamera();
     const onResize = () => this.fitCamera();
@@ -472,6 +491,11 @@ export class FarmScene extends Phaser.Scene {
     cam.fadeOut(300, 0, 0, 0);
   }
 
+  /** The family starts baking together: everyone goes to the kitchen, from wherever they are. */
+  toKitchen() {
+    if (!this.inKitchen) this.goMap('kitchen', true);
+  }
+
   /** On the path, at the edge of the map: time to go to the other map. */
   private checkExit() {
     if (this.switching) return;
@@ -483,6 +507,7 @@ export class FarmScene extends Phaser.Scene {
       const out =
         e.side === 'left' ? row === e.at && x < EXIT_EDGE
         : e.side === 'right' ? row === e.at && x > MAP_W * T - EXIT_EDGE
+        : e.side === 'door' ? col === e.at && y < (e.row! + 0.3) * T && y > e.row! * T && this.walked && this.player.facing.y < 0
         : e.side === 'top' ? col === e.at && y < EXIT_EDGE
         : col === e.at && y > MAP_H * T - EXIT_EDGE;
       if (out) return this.goMap(e.to);
@@ -501,6 +526,16 @@ export class FarmScene extends Phaser.Scene {
     cam.setSize(width, height);
     // Show about 11 tiles of height, but never fewer than 9 tiles across (portrait phones).
     cam.setZoom(Math.min(height / (11 * T), width / (9 * T)));
+    if (!this.inKitchen) {
+      cam.setBounds(0, 0, MAP_W * T, MAP_H * T);
+      return;
+    }
+    // The kitchen is a small room: where the screen is bigger, it sits in the middle with dark around it
+    cam.setBackgroundColor(0x3b2a20);
+    const w = Math.max(ROOM_BOX.w, width / cam.zoom);
+    // Room above the back wall, so the buttons at the top never hide the book and the oven
+    const over = Math.max(u(66) / cam.zoom, (height / cam.zoom - ROOM_BOX.h) / 2);
+    cam.setBounds(ROOM_BOX.x - (w - ROOM_BOX.w) / 2, ROOM_BOX.y - over, w, Math.max(ROOM_BOX.h + over, height / cam.zoom));
   }
 
   // ---------- Family members on the farm ----------
@@ -859,7 +894,10 @@ export class FarmScene extends Phaser.Scene {
     this.near = null;
     this.stuckT = 0;
     const r = job.rect;
-    if (job.kind === 'plot') {
+    if (job.kind === 'prop' && job.prop.kind === 'house') {
+      // Straight to the door
+      this.setTarget((HOUSE_DOOR.col + 0.5) * T, (HOUSE_DOOR.row + 0.4) * T);
+    } else if (job.kind === 'plot') {
       // Field tiles can be walked on: stand just below the tile so the crop stays visible.
       this.setTarget(r.x + r.w / 2, r.y + r.h + T * 0.15);
     } else {
@@ -875,7 +913,7 @@ export class FarmScene extends Phaser.Scene {
     this.highlight.lineStyle(2.5, C.cream, 0.95);
     this.highlight.strokeRoundedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6);
     if (this.inReach(r)) this.doJob();
-    else if (job.kind === 'cat' || job.kind === 'gift' || (job.kind === 'prop' && ['catlord', 'shed', 'well'].includes(job.prop.kind))) this.route = this.routeTo(r);
+    else if (job.kind === 'cat' || job.kind === 'gift' || (job.kind === 'prop' && (this.inKitchen || ['catlord', 'shed', 'well'].includes(job.prop.kind)))) this.route = this.routeTo(r);
   }
 
   private inReach(r: Rect, { x, y }: { x: number; y: number } = this.player) {
@@ -971,7 +1009,7 @@ export class FarmScene extends Phaser.Scene {
 
   /** Draw the seed bag or watering can in the farmer's hand, on the side they face. */
   private drawHeld(time: number) {
-    const tool = store.tool;
+    const tool = store.carrying ?? store.tool;
     const sig = `${tool}|${store.s.seed}|${store.s.water > 0}`;
     if (sig !== this.heldSig) {
       this.heldSig = sig;
@@ -982,11 +1020,13 @@ export class FarmScene extends Phaser.Scene {
       else if (tool === 'scythe') drawScythe(g, 0, -4, 36);
       else if (tool === 'sword') drawSword(g, 0, -6, 34);
       else if (tool === 'bow') drawBow(g, 0, -2, 34);
+      else if (store.carrying) this.drawCarried(g, store.carrying);
       if (tool === 'can' && store.s.water === 0) g.setAlpha(0.6);
       else g.setAlpha(1);
     }
     if (!tool) return;
     const f = this.player.facing;
+    if (store.carrying) return this.placeDish(this.held, this.player);
     // Held in front when facing down, to the side otherwise, and behind when walking away
     const side = f.x !== 0 ? f.x : 1;
     const bob = Math.sin(time / 180) * 1.2;
@@ -1037,9 +1077,15 @@ export class FarmScene extends Phaser.Scene {
       else if (tool === 'scythe') drawScythe(g, 0, -4, 36);
       else if (tool === 'sword') drawSword(g, 0, -6, 34);
       else if (tool === 'bow') drawBow(g, 0, -2, 34);
+      else if (tool === 'dish') this.drawCarried(g, o.heldCode);
     }
     if (!tool) return;
     const sp = o.sprite;
+    if (tool === 'dish') {
+      this.placeDish(o.held, sp);
+      o.held.setAlpha(sp.g.alpha);
+      return;
+    }
     const f = sp.facing;
     const side = f.x !== 0 ? f.x : 1;
     o.held
@@ -1047,6 +1093,119 @@ export class FarmScene extends Phaser.Scene {
       .setScale((side < 0 ? -1 : 1) * (tool === 'scythe' ? -1 : 1), 1)
       .setDepth(f.y < 0 ? sp.y - 1 : sp.y + 1)
       .setAlpha(sp.g.alpha);
+  }
+
+  /** The food or the bowl a cook carries ("dish:2:1", see game/cooking.ts). */
+  private drawCarried(g: Phaser.GameObjects.Graphics, code: string) {
+    const [, r, done] = code.split(':').map(Number);
+    if (RECIPES[r]) drawDish(g, RECIPES[r], done || 0);
+  }
+
+  /** A dish is carried in front with both hands. */
+  private placeDish(g: Phaser.GameObjects.Graphics, sp: CritterSprite) {
+    const f = sp.facing;
+    g.setPosition(sp.x + f.x * T * 0.36, sp.y - T * (f.x ? 0.34 : 0.26))
+      .setScale(0.9)
+      .setDepth(f.y < 0 ? sp.y - 1 : sp.y + 1);
+  }
+
+  // ---------- The kitchen ----------
+
+  private buildKitchenBits() {
+    const b = cooking.now();
+    const at = b ? STEPS[b.step].koekie : KOEKIE_HOME;
+    this.helper = { g: new Baked(this), x: at.x * T, y: at.y * T, walkT: 0 };
+    this.nextSign = { g: new Baked(this).setDepth(9000), ring: this.add.graphics().setDepth(9001), x: 0, y: 0 };
+  }
+
+  /** Koekie runs to the next place, where a bubble shows what the cook is carrying there. */
+  private updateKitchen(dt: number, time: number) {
+    store.carrying = this.inKitchen ? cooking.carried() : null;
+    const h = this.helper;
+    const sign = this.nextSign;
+    if (!h || !sign) return;
+    const b = cooking.now();
+    const l = store.live;
+    if (!b && !this.switching && !this.ui.panelOpen && l?.game === 'kitchen' && l.phase === 'done' && store.inLive() && cooking.seen !== l.id) {
+      // The family's treat is out of the oven
+      cooking.seen = l.id;
+      return this.goMini('Kitchen', { result: true });
+    }
+
+    const to = b ? STEPS[b.step].koekie : KOEKIE_HOME;
+    const dx = to.x * T - h.x;
+    const dy = to.y * T - h.y;
+    const d = Math.hypot(dx, dy);
+    const busy = !!b && !b.mine && b.busy > 0;
+    let pose: ChefPose = 'sit';
+    if (d > 2) {
+      const step = Math.min(d, WALK_SPEED * 1.3 * T * dt);
+      h.x += (dx / d) * step;
+      h.y += (dy / d) * step;
+      h.walkT += dt * 9;
+      pose = Math.floor(h.walkT) % 2 ? 'walk1' : 'walk0';
+      if (Math.abs(dx) > 2) h.g.setArtScale(dx < 0 ? -1.15 : 1.15, 1.15);
+    } else {
+      h.g.setArtScale(1.15);
+      if (busy) pose = Math.floor(time / 450) % 2 ? 'throw' : 'sit';
+    }
+    h.g.show(`chef:${pose}`, CHEF_BOX, 4, (g) => drawChef(g, pose)).setPosition(h.x, h.y).setDepth(h.y);
+
+    // The bubble: over the next place, or over the recipe book while there is something to bake
+    const kind = b ? STEPS[b.step].place : RECIPES.some((r) => store.canCook(r)) ? 'book' : null;
+    const p = kind && this.props.find((q) => q.kind === kind);
+    sign.ring.clear();
+    if (!p) {
+      sign.g.hide();
+      return;
+    }
+    const r = b?.recipe ?? RECIPES[0];
+    const done = b?.at ?? 0;
+    sign.g.show(`next:${b ? `${r.treat}:${done}` : 'book'}`, { x: -24, y: -24, w: 48, h: 56 }, this.res, (g) => {
+      g.fillStyle(C.cream, 0.97);
+      g.fillCircle(0, 0, 21);
+      g.fillTriangle(-7, 18, 7, 18, 0, 29);
+      if (b) return drawDish(g, r, done);
+      g.save();
+      g.translateCanvas(-15, -15);
+      g.scaleCanvas(0.62, 0.62);
+      drawItem(g, r.treat);
+      g.restore();
+    });
+    const off = p.kind === 'book' ? T * 0.2 : p.kind === 'choptable' ? T * 0.04 : p.kind === 'mixtable' ? -T * 0.04 : 0;
+    sign.x = (p.x + p.w / 2) * T + off;
+    sign.y = p.y * T - (p.kind === 'book' ? T * 0.2 : p.kind === 'oven' ? T * 0.6 : T * 0.45);
+    const y = sign.y + Math.sin(time / 300) * 2;
+    sign.g.setPosition(sign.x, y);
+    if (busy) {
+      // Someone is at it: a green ring fills up around the bubble
+      sign.ring.lineStyle(4, 0xe2d6bd, 1);
+      sign.ring.strokeCircle(sign.x, y, 21);
+      sign.ring.lineStyle(4, 0x3f9a4a, 1);
+      sign.ring.beginPath();
+      sign.ring.arc(sign.x, y, 21, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, b!.busy));
+      sign.ring.strokePath();
+    }
+  }
+
+  /** Close the buttons or the card beside the farmer. */
+  closeNear() {
+    this.near = null;
+  }
+
+  /** What the farmer can do at this thing in the kitchen: pick a recipe at the book, or the next step at its place. */
+  private kitchenSpot(p: Prop): Near | null {
+    const b = cooking.now();
+    if (p.kind === 'book') return b ? null : { kind: 'book', rect: this.rectOf(p) };
+    return b?.mine && STEPS[b.step].place === p.kind ? { kind: 'step', step: b.step, rect: this.rectOf(p) } : null;
+  }
+
+  /** Anywhere but the kitchen with something half baked (walked out, or the page was closed): it is a treat after all. */
+  private leaveBaking() {
+    store.carrying = null;
+    void cooking.leaveTogether();
+    const treat = cooking.putAway();
+    if (treat) this.time.delayedCall(900, () => this.toast(`+1 ${itemName(treat, 1)}`, this.player.x, this.player.y - T * 1.1));
   }
 
   // ---------- Fighting in the woods ----------
@@ -1414,17 +1573,19 @@ export class FarmScene extends Phaser.Scene {
     // A cat that came along by itself doesn't get in the way of a thing the farmer walked up to
     if (cat && !this.cats!.comesAlong(cat)) return meet();
     const cur = currentBuild(store.s);
-    const spots: { kind: 'build' | 'shed'; rect: Rect }[] = this.props.filter((p) => p.kind === 'shed' || p.kind === 'catlord' || (cur === 'palace' && p.kind === 'palacesite') || (cur === 'greenhouse' && p.kind === 'greenhouse')).map((p) => ({ kind: p.kind === 'shed' ? 'shed' : 'build', rect: this.rectOf(p) }));
+    const spots: Near[] = this.inKitchen ? this.props.map((p) => this.kitchenSpot(p)).filter((n) => !!n) : this.props.filter((p) => p.kind === 'shed' || p.kind === 'catlord' || (cur === 'palace' && p.kind === 'palacesite') || (cur === 'greenhouse' && p.kind === 'greenhouse')).map((p) => ({ kind: p.kind === 'shed' ? ('shed' as const) : ('build' as const), rect: this.rectOf(p) }));
     if (this.onFarm && cur === 'bridge') spots.push({ kind: 'build', rect: { x: BRIDGE.x * T, y: BRIDGE.y * T, w: T, h: T } });
-    for (const { kind, rect } of spots) {
+    for (const spot of spots) {
+      if (spot.kind === 'cat') continue;
+      const { rect } = spot;
       const dx = Phaser.Math.Clamp(x, rect.x, rect.x + rect.w) - x;
       const dy = Phaser.Math.Clamp(y - T * 0.2, rect.y, rect.y + rect.h) - (y - T * 0.2);
       const d = Math.hypot(dx, dy);
       // Right up against its front (d is 0) counts when facing up at it
       if (d > REACH || (d ? (dx * facing.x + dy * facing.y) / d : -facing.y) < 0.5) continue;
-      if (open?.kind === kind && open.rect.x === rect.x && open.rect.y === rect.y) return;
+      if (open && open.kind === spot.kind && open.rect.x === rect.x && open.rect.y === rect.y) return;
       sfx.tap();
-      this.near = { kind, rect };
+      this.near = spot;
       return;
     }
     meet();
@@ -1483,7 +1644,19 @@ export class FarmScene extends Phaser.Scene {
       case 'trough':
         return this.useTrough(p);
       case 'house':
-        return this.goMini('Kitchen');
+        return this.goMap('kitchen');
+      case 'book':
+      case 'choptable':
+      case 'mixtable':
+      case 'oven': {
+        const spot = this.kitchenSpot(p);
+        if (spot) this.near = spot;
+        else if (p.kind === 'book') {
+          const b = cooking.now();
+          if (b) this.ui.say(`First finish the ${b.recipe.name.toLowerCase()}`);
+        } else this.showBubble(p);
+        return;
+      }
       case 'bell':
         return this.goMini('CropSwap');
       case 'catlord':
@@ -1516,7 +1689,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
-  goMini(key: 'Fishing' | 'Kitchen' | 'Eggs' | 'CropSwap', data?: { join?: boolean }) {
+  goMini(key: 'Fishing' | 'Kitchen' | 'Eggs' | 'CropSwap', data?: { join?: boolean } | KitchenData) {
     this.near = null;
     this.ui.showNear(null, null);
     this.stick = null;
@@ -1717,6 +1890,8 @@ export class FarmScene extends Phaser.Scene {
         sfx.step(this.stepLeft);
       }
     } else this.stepT = 0.08;
+    this.updateKitchen(dt, time);
+    if (!this.sys.isActive()) return; // a mini game just opened
     this.drawHeld(time);
     this.drawStick();
     this.myBubble?.setPosition(this.player.x, this.player.y - T * 1.25).setDepth(10001 + this.player.y);

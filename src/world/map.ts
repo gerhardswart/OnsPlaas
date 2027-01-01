@@ -14,22 +14,29 @@
  *   S stone courtyard    K royal carpet path
  *   H trimmed hedge (blocks)
  *
+ * In the kitchen (world/kitchen.ts) there is also:
+ *   F wooden floor
+ *
  * Buildings and props sit on top of the ground and are listed in PROPS.
  */
 
 export const MAP_W = 30;
 export const MAP_H = 20;
 
-export type Ground = 'T' | '.' | 'f' | 'P' | '=' | 'w' | 'r' | 'm' | 'N' | '#' | 'b' | 'D' | 'M' | 'B' | 'R' | 'S' | 'K' | 'H';
+export type Ground = 'T' | '.' | 'f' | 'P' | '=' | 'w' | 'r' | 'm' | 'N' | '#' | 'b' | 'D' | 'M' | 'B' | 'R' | 'S' | 'K' | 'H' | 'F';
 
 /** The maps a farmer can be on. */
-export type MapId = 'farm' | 'woods' | 'palace';
+export type MapId = 'farm' | 'woods' | 'palace' | 'kitchen';
 
-/** A way off one map onto another: a path through one edge, on this row (left/right) or column (top/bottom). */
+/**
+ * A way off one map onto another: a path through one edge, on this row (left/right) or column (top/bottom),
+ * or a door in a building: on this column, with its doorstep on `row`.
+ */
 export interface Exit {
   map: MapId;
-  side: 'left' | 'right' | 'top' | 'bottom';
+  side: 'left' | 'right' | 'top' | 'bottom' | 'door';
   at: number;
+  row?: number;
   to: MapId;
 }
 
@@ -53,7 +60,12 @@ export type PropKind =
   | 'fountain'
   | 'palace'
   | 'palacesite'
-  | 'catstatue';
+  | 'catstatue'
+  | 'book'
+  | 'choptable'
+  | 'mixtable'
+  | 'oven'
+  | 'crate';
 
 export interface Prop {
   kind: PropKind;
@@ -68,12 +80,12 @@ export interface Prop {
   note: string;
   /** A build that only stands on the farm once the family has finished it. */
   needs?: keyof Unlocks;
-  /** For a signpost: the map its path leads to. */
+  /** For a signpost (or the farmhouse): the map its path (or door) leads to. */
   to?: MapId;
 }
 
 export const PROPS: Prop[] = [
-  { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Kitchen: bake cat treats', note: 'Bake cat treats in Kitchen Rush.' },
+  { kind: 'house', x: 15, y: 2, w: 5, h: 4, label: 'Kitchen: bake cat treats', note: 'Go in to bake cat treats.', to: 'kitchen' },
   { kind: 'shed', x: 3, y: 3, w: 2, h: 2, label: 'Tool shed', note: 'Pick a seed, the watering can or the scythe.' },
   { kind: 'catlord', x: 10, y: 1, w: 2, h: 2, label: 'Lord Snorbaard', note: 'The Cat Lord. Tap to see what he wants built.' },
   { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse: project', note: 'A family project will repair this.' },
@@ -99,6 +111,9 @@ export const GATE_ROW = 12;
 export const PALACE_COL = 12;
 /** The column of the palace's carpet path, which leads off the bottom of the palace grounds to the farm. */
 export const PALACE_GATE_COL = 15;
+/** The farmhouse door on the farm, and the door at the bottom of the kitchen. */
+export const HOUSE_DOOR = { col: 17, row: 6 };
+export const KITCHEN_DOOR_COL = 14;
 
 /** Every way from one map to another. */
 export const EXITS: Exit[] = [
@@ -106,6 +121,8 @@ export const EXITS: Exit[] = [
   { map: 'farm', side: 'top', at: PALACE_COL, to: 'palace' },
   { map: 'woods', side: 'right', at: GATE_ROW, to: 'farm' },
   { map: 'palace', side: 'bottom', at: PALACE_GATE_COL, to: 'farm' },
+  { map: 'farm', side: 'door', at: HOUSE_DOOR.col, row: HOUSE_DOOR.row, to: 'kitchen' },
+  { map: 'kitchen', side: 'bottom', at: KITCHEN_DOOR_COL, to: 'farm' },
 ];
 
 /** Where you arrive on a map coming from another (in tiles, feet): on the path, a step in from that edge. */
@@ -116,6 +133,8 @@ export function arriveAt(map: MapId, from: MapId) {
       return { x: 1.4, y: e.at + 0.55, side: e.side };
     case 'right':
       return { x: MAP_W - 1.4, y: e.at + 0.55, side: e.side };
+    case 'door':
+      return { x: e.at + 0.5, y: e.row! + 0.75, side: e.side };
     case 'top':
       return { x: e.at + 0.5, y: 1.4, side: e.side };
     default:
