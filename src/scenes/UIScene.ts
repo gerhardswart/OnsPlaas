@@ -725,7 +725,7 @@ export class UIScene extends Phaser.Scene {
     const sig = this.nearSig(near);
     if (this.nearParts?.sig !== sig) {
       this.dropNear();
-      const parts = near.kind === 'cat' ? this.catButtons(near.id) : near.kind === 'shed' ? this.shedButtons() : near.kind === 'book' ? this.recipeCard() : near.kind === 'step' ? this.stepButton(near.step) : this.buildBubble();
+      const parts = near.kind === 'cat' ? this.catButtons(near.id) : near.kind === 'shed' ? this.shedButtons() : near.kind === 'book' ? this.recipeCard() : near.kind === 'step' ? this.stepButton(near.step) : near.kind === 'deco' || near.kind === 'wash' || near.kind === 'cafe' ? this.stepButton(near.kind) : this.buildBubble();
       parts.tag.setDepth(21);
       parts.box.setDepth(20);
       this.nearParts = { ...parts, sig };
@@ -765,6 +765,7 @@ export class UIScene extends Phaser.Scene {
       return `${size}|${near.id}|${store.mood(near.id)}|${wait > 0 ? mins(wait) : ''}|${TREATS.map((t) => s.store[t]).join()}`;
     }
     if (near.kind === 'book') return `${size}|book|${this.bakeTogether}|${canPlayTogether()}|${ITEM_IDS.map((id) => s.store[id]).join()}`;
+    if (near.kind === 'deco' || near.kind === 'wash' || near.kind === 'cafe') return `${size}|${near.kind}`;
     if (near.kind === 'step') return `${size}|${near.step}`;
     if (near.kind === 'shed') return `${size}|shed|${store.tool}|${s.seed}|${s.water}`;
     const cur = currentBuild(s);
@@ -792,7 +793,7 @@ export class UIScene extends Phaser.Scene {
     // Its favourite first (also when there is none, to show what to bake), then the other treats the family has
     const treats = [def.fav, ...TREATS.filter((t) => t !== def.fav && s.store[t] > 0)];
     const n = treats.length + 1;
-    const cols = Math.min(n, this.scale.width / DPR < 500 ? 4 : 7);
+    const cols = Math.min(n, this.scale.width / DPR < 500 ? 4 : 8);
     const r = u(27);
     const cw = u(66);
     const ch = u(80);
@@ -863,6 +864,7 @@ export class UIScene extends Phaser.Scene {
         sfx.meow();
         if (res.fav) sfx.purr();
         this.cheer(id);
+        if (res.deco) (this.scene.get('Farm') as FarmScene).showDesign(id, t, res.deco);
         this.say(res.fav ? `${def.name} loves it! ${MOODS[res.mood]} · +${res.purrs} purrs` : `${def.name} feels ${MOODS[res.mood]} · +${res.purrs} purr`);
       });
       const pic = itemIcon(this, t, b.x, b.y, u(36));
@@ -937,8 +939,8 @@ export class UIScene extends Phaser.Scene {
     return { tag: this.add.container(0, 0), box, w: rows[0].length * cw, h: rows.length * ch };
   }
 
-  /** At a table or the oven in the kitchen: one round button to do the next step there. */
-  private stepButton(step: CookStep) {
+  /** At a table or the oven in the kitchen: one round button to do the next step there, or to decorate, wash up or open the café. */
+  private stepButton(step: CookStep | keyof typeof EXTRAS) {
     const box = this.add.container(0, 0);
     const r = u(31);
     const g = this.add.graphics();
@@ -960,6 +962,44 @@ export class UIScene extends Phaser.Scene {
       g.strokePath();
       g.fillStyle(C.cream, 1);
       g.fillCircle(Math.cos(2.2) * u(15), r + Math.sin(2.2) * u(15), u(6));
+    } else if (step === 'roll') {
+      // A rolling pin
+      g.lineStyle(u(5), C.cream, 1);
+      g.lineBetween(-u(19), r + u(12), u(19), r - u(12));
+      g.lineStyle(u(13), C.cream, 1);
+      g.lineBetween(-u(11), r + u(7), u(11), r - u(7));
+    } else if (step === 'flip') {
+      // A pan with a pancake over it
+      g.fillStyle(C.cream, 1);
+      g.fillEllipse(-u(3), r + u(9), u(32), u(11));
+      g.fillRoundedRect(u(8), r + u(6), u(16), u(5), u(2));
+      g.fillStyle(C.fireLight, 1);
+      g.fillEllipse(-u(3), r - u(9), u(25), u(9));
+    } else if (step === 'deco') {
+      // A piping bag with a dot of icing
+      g.fillStyle(C.cream, 1);
+      g.fillPoints([[-4, -17], [16, -6], [-8, 11], [-12, 8]].map(([x, y]) => ({ x: u(x), y: r + u(y) })) as Phaser.Math.Vector2[], true);
+      g.fillStyle(0xf07fb0, 1);
+      g.fillCircle(-u(13), r + u(14), u(5));
+    } else if (step === 'wash') {
+      // A plate with bubbles
+      g.fillStyle(C.cream, 1);
+      g.fillCircle(-u(4), r + u(4), u(15));
+      g.fillStyle(0xd5e3ea, 1);
+      g.fillCircle(-u(4), r + u(4), u(9));
+      g.fillStyle(C.glass, 1);
+      g.fillCircle(u(14), r - u(10), u(7));
+      g.fillCircle(u(4), r - u(18), u(4.5));
+    } else if (step === 'cafe') {
+      // A cat's face
+      g.fillStyle(C.cream, 1);
+      g.fillCircle(0, r + u(3), u(14));
+      g.fillTriangle(-u(14), r + u(1), -u(12), r - u(18), -u(2), r - u(9));
+      g.fillTriangle(u(14), r + u(1), u(12), r - u(18), u(2), r - u(9));
+      g.fillStyle(0x3f9a4a, 1);
+      g.fillCircle(-u(5), r + u(1), u(2.2));
+      g.fillCircle(u(5), r + u(1), u(2.2));
+      g.fillTriangle(-u(2.6), r + u(6), u(2.6), r + u(6), 0, r + u(9));
     } else {
       // A flame
       g.fillStyle(C.fireLight, 1);
@@ -968,13 +1008,15 @@ export class UIScene extends Phaser.Scene {
       g.fillStyle(C.roof, 1);
       g.fillCircle(0, r + u(9), u(6));
     }
-    const t = text(this, 0, r * 2 + u(14), STEPS[step].button, 15, hex(C.cream), 700);
+    const t = text(this, 0, r * 2 + u(14), step in EXTRAS ? EXTRAS[step as keyof typeof EXTRAS].button : STEPS[step as CookStep].button, 15, hex(C.cream), 700);
     t.setStroke(hex(0x3a2a1a), u(4));
     const hit = this.add.zone(0, r, u(70), u(70)).setInteractive({ useHandCursor: true });
     hit.on('pointerup', () => {
       unlockAudio();
       sfx.tap();
-      (this.scene.get('Farm') as FarmScene).goMini('Kitchen', { step: true });
+      const farm = this.scene.get('Farm') as FarmScene;
+      if (step in EXTRAS) farm.goMini(EXTRAS[step as keyof typeof EXTRAS].scene);
+      else farm.goMini('Kitchen', { step: true });
     });
     box.add([g, t, hit]);
     return { tag: this.add.container(0, 0), box, w: u(70), h: u(92) };
@@ -1316,6 +1358,8 @@ function mins(ms: number) {
 }
 
 /** Where a family member is, in the family panel. */
+/** Things to do in the kitchen that are not a step of a recipe. */
+const EXTRAS = { deco: { button: 'Decorate', scene: 'Decorate' }, wash: { button: 'Wash up', scene: 'Wash' }, cafe: { button: 'Café', scene: 'Cafe' } } as const;
 const WHERE = { farm: 'on the farm now', woods: 'in Die Bos now', palace: 'at the palace now', kitchen: 'in the kitchen now' } as const;
 
 /** Where to find an item the storehouse has none of. */

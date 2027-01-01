@@ -15,6 +15,8 @@ import { LiveState } from '../net/live';
 import { Chef, CHOP_LEVELS, Chopping, Stage } from './chopping';
 import { SPIN_LEVELS, Spinning } from './spinning';
 import { OVEN_LEVELS, OvenWatch } from './ovenWatch';
+import { ROLL_LEVELS, Rolling } from './rolling';
+import { FLIP_LEVELS, Flipping } from './flipping';
 import type { StepEnd, StepGame } from './step';
 import type { FarmScene } from './FarmScene';
 
@@ -255,6 +257,10 @@ export class KitchenScene extends Phaser.Scene {
       }
       case 'bake':
         return new OvenWatch(this, this.chef, st, r.treat, OVEN_LEVELS[diff], end);
+      case 'roll':
+        return new Rolling(this, this.chef, st, ROLL_LEVELS[diff], end);
+      case 'flip':
+        return new Flipping(this, this.chef, st, FLIP_LEVELS[diff], end);
     }
   }
 
@@ -304,7 +310,10 @@ export class KitchenScene extends Phaser.Scene {
     const won = [...cooking.won(), star];
     const last = cooking.stepDone(star);
     const out = last ? cooking.finish(won.every(Boolean)) : null;
-    if (out) store.addItem(out.recipe.treat, out.n);
+    if (out) {
+      store.baked(out.recipe.treat, out.n);
+      cooking.isOut(out.recipe.treat);
+    }
     this.time.delayedCall(1100, () => {
       if (!out) return leave(this);
       this.tidy();
@@ -336,7 +345,7 @@ export class KitchenScene extends Phaser.Scene {
     const l = store.live;
     const first = await store.liveClaimReward();
     if (first) {
-      store.addItem(r.treat, n);
+      store.baked(r.treat, n);
       store.event(`and the family baked ${n} ${itemName(r.treat, n)} together`);
       store.liveEnd(cook.by ?? {}, { reward });
     }
@@ -350,6 +359,7 @@ export class KitchenScene extends Phaser.Scene {
     this.chef.place(this.stage).pose('happy');
     const c = cook ?? l.cook;
     const r = RECIPES[c?.r ?? 0] ?? RECIPES[0];
+    cooking.isOut(r.treat);
     const stars = Math.min(c?.stars ?? 0, r.steps.length);
     const perfect = stars >= r.steps.length;
     togetherResult(

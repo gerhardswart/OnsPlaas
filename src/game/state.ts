@@ -1,5 +1,6 @@
 import { CropKind, CROP_DEFS, ITEM_IDS, ItemId, OLD_MEALS, TreatKind, isTreat } from './items';
 import { CATS, CatId, catDef, STARTER_CATS, MOOD_MAX, MOOD_STEP_MS, HAPPY, OKAY, PET_MS, GIFT_MS, GIFTS, GIFT_COUNT } from './cats';
+import { Design, DECORATE, DESIGN_MAX, readDesigns } from './icing';
 import { FIELD, MEADOW_FIELD, Unlocks } from '../world/map';
 import { GREENHOUSE_SPEED, PROJECTS, ProjectId, projectDef, POST_PACE, PALACE_PACE } from './projects';
 
@@ -46,6 +47,10 @@ export interface FarmState {
    * rebuilds `hens` from the parts it knows, which would bring found eggs back.
    */
   found?: { at: number; n: number };
+  /** The newest design in icing for each kind of treat (game/icing.ts). The next cat to get that treat sees it. */
+  deco?: Partial<Record<TreatKind, Design>>;
+  /** Treats baked since the plates were last washed (see WASH_EVERY). Older versions leave it alone. */
+  dishes?: number;
 }
 
 /**
@@ -173,6 +178,9 @@ export function normalise(raw: unknown): FarmState | null {
   const corn = (raw as { corn?: SavedCorn }).corn;
   delete (s as { corn?: unknown }).corn;
   if (typeof corn?.n === 'number' && corn.n > 0) s.store.corn += corn.n;
+  const pancakes = (raw as { pancakes?: number }).pancakes;
+  delete (s as { pancakes?: unknown }).pancakes;
+  if (typeof pancakes === 'number' && pancakes > 0) s.store.pancake += pancakes;
   // The chickens' meal
   const hens = r.hens;
   delete s.hens;
@@ -204,6 +212,9 @@ export function normalise(raw: unknown): FarmState | null {
     projects[def.id] = typeof v.done === 'number' ? { got, done: v.done } : { got };
   }
   s.projects = projects;
+  s.deco = readDesigns(r.deco);
+  if (!s.deco) delete s.deco;
+  s.dishes = typeof r.dishes === 'number' && r.dishes > 0 ? Math.min(DISHES_MAX, Math.floor(r.dishes)) : 0;
   return s;
 }
 
@@ -355,7 +366,7 @@ export function treatLift(id: CatId, treat: TreatKind) {
   return fav ? 2 : 1;
 }
 
-export type FeedResult = { mood: number; purrs: number; fav: boolean } | null;
+export type FeedResult = { mood: number; purrs: number; fav: boolean; deco?: Design } | null;
 
 /** Give a cat a treat from the storehouse. A favourite treat counts double. */
 export function feedOn(s: FarmState, id: CatId, treat: TreatKind, now: number): FeedResult {
@@ -367,11 +378,54 @@ export function feedOn(s: FarmState, id: CatId, treat: TreatKind, now: number): 
   // A proud cat only lets its favourite lift it above Okay
   if (def.personality === 'proud' && !fav) after = Math.max(before, Math.min(after, OKAY));
   s.store[treat] -= 1;
+  // The decorated one goes first
+  const deco = s.deco?.[treat];
+  if (deco) delete s.deco![treat];
   setMood(s, id, after, now);
   const purrs = fav ? 2 : 1;
   s.purrs += purrs;
   finishReadyOn(s, now);
-  return { mood: after, purrs, fav };
+  return { mood: after, purrs, fav, ...(deco && { deco }) };
+}
+
+/** Put a design on a treat in the storehouse. An empty one takes the icing off again. */
+export function decorateOn(s: FarmState, treat: TreatKind, design: Design) {
+  if (!DECORATE.includes(treat) || (s.store[treat] ?? 0) <= 0 || design.s.length > DESIGN_MAX) return false;
+  const deco = (s.deco ??= {});
+  if (design.s) deco[treat] = design;
+  else delete deco[treat];
+  return true;
+}
+
+/** The cat café: one more purr for the family when every cat has its plate. */
+export function cafeOn(s: FarmState, now: number) {
+  s.purrs += 1;
+  finishReadyOn(s, now);
+}
+
+// ---------- Washing up ----------
+
+/** Every three bakes leave a pile of plates by the sink, and no more than two piles wait there. */
+export const WASH_EVERY = 3;
+const DISHES_MAX = WASH_EVERY * 2;
+/** What can turn up under the plates: one of these for a clean pile. */
+export const WASH_FINDS: ItemId[] = ['carrot', 'wheat', 'egg', 'berry'];
+
+/** Something came out of the oven (or the pan): into the storehouse with it, and one more dirty dish. */
+export function bakedOn(s: FarmState, treat: TreatKind, n: number) {
+  addItemOn(s, treat, n);
+  s.dishes = Math.min(DISHES_MAX, (s.dishes ?? 0) + 1);
+}
+
+/** How many piles of plates wait by the sink. Baking goes on all the same. */
+export const pilesOf = (s: FarmState) => Math.floor((s.dishes ?? 0) / WASH_EVERY);
+
+/** One pile is clean. Returns false when someone else just washed the last one. */
+export function washOn(s: FarmState, find: ItemId) {
+  if (pilesOf(s) < 1 || !WASH_FINDS.includes(find)) return false;
+  s.dishes = (s.dishes ?? 0) - WASH_EVERY;
+  addItemOn(s, find, 1);
+  return true;
 }
 
 /** Is a gift waiting by this cat? */
@@ -456,7 +510,7 @@ export function sharedOf(s: FarmState) {
   const { seed: _seed, water: _water, ...shared } = s;
   void _seed;
   void _water;
-  const out = JSON.parse(JSON.stringify(shared)) as Omit<FarmState, 'seed' | 'water'> & { corn?: SavedCorn };
+  const out = JSON.parse(JSON.stringify(shared)) as Omit<FarmState, 'seed' | 'water'> & { corn?: SavedCorn; pancakes?: number };
   // Corn goes in its own part (see SavedCorn); normalise puts it back
   const plots: NonNullable<SavedCorn['plots']> = {};
   for (const [k, p] of Object.entries(out.plots)) {
@@ -466,5 +520,8 @@ export function sharedOf(s: FarmState) {
   }
   out.corn = { n: out.store.corn, plots };
   out.store.corn = 0;
+  // Pancakes too, for a phone still on 1.5.0
+  out.pancakes = out.store.pancake;
+  out.store.pancake = 0;
   return out;
 }

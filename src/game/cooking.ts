@@ -6,7 +6,8 @@
 import { STORAGE } from '../config';
 import { LiveState, playerOrder } from '../net/live';
 import { settings, Difficulty } from '../settings';
-import { CookStep, ItemId, itemName, Recipe, RECIPES } from './items';
+import { DECORATE } from './icing';
+import { CookStep, isTreat, ItemId, itemName, Recipe, RECIPES, TreatKind } from './items';
 import { store } from './store';
 
 export type LiveCook = NonNullable<LiveState['cook']>;
@@ -75,6 +76,26 @@ function liveCook() {
 }
 
 export const cooking = {
+  /** The treat that just came out, when it can be decorated: Koekie waits for it at the decorating table. */
+  fresh: null as TreatKind | null,
+
+  /** Something came out of the oven: is there room for icing on it? */
+  isOut(treat: ItemId) {
+    this.fresh = isTreat(treat) && DECORATE.includes(treat) ? treat : null;
+  },
+
+  /** The treats in the storehouse that can be decorated. */
+  decorable(): TreatKind[] {
+    return DECORATE.filter((t) => store.s.store[t] > 0);
+  },
+
+  /** The treat to decorate first: the one just baked, or one without a design. */
+  toDecorate(): TreatKind | null {
+    const all = this.decorable();
+    if (this.fresh && all.includes(this.fresh)) return this.fresh;
+    return all.find((t) => !store.s.deco?.[t]) ?? all[0] ?? null;
+  },
+
   /** The baking together whose result this player has seen. */
   seen: '',
 
@@ -114,6 +135,7 @@ export const cooking = {
   /** Take the ingredients and begin. */
   start(r: Recipe) {
     if (mySolo() || !store.takeIngredients(r)) return false;
+    this.fresh = null;
     save({ farm: farmId(), treat: r.treat, won: [] });
     return true;
   },
@@ -146,7 +168,7 @@ export const cooking = {
   putAway(): ItemId | null {
     const done = this.finish(false);
     if (!done) return null;
-    store.addItem(done.recipe.treat, 1);
+    store.baked(done.recipe.treat, 1);
     return done.recipe.treat;
   },
 
@@ -155,7 +177,7 @@ export const cooking = {
     const t = liveCook();
     if (!t) return;
     const r = RECIPES[t.cook.r] ?? RECIPES[0];
-    if (Object.keys(t.l.players).length === 1 && (await store.liveClaimReward())) store.addItem(r.treat, 1);
+    if (Object.keys(t.l.players).length === 1 && (await store.liveClaimReward())) store.baked(r.treat, 1);
     await store.liveLeave();
   },
 
