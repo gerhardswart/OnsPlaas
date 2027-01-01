@@ -28,7 +28,8 @@ import {
   secondsLeft,
   hensNow,
   feedHensOn,
-  takeEggsOn,
+  eggsLeftOn,
+  gatherEggsOn,
   LAY_MS,
 } from './state';
 import { PROJECTS, ProjectId, projectDef } from './projects';
@@ -422,6 +423,13 @@ class Store extends Phaser.Events.EventEmitter {
     return set(r.path(`live/${sub}`), value).catch(() => {});
   }
 
+  /** Write several pieces of the live session in one go. */
+  liveUpdate(parts: Partial<LiveState>) {
+    const r = this.remote;
+    if (!r) return Promise.resolve();
+    return update(r.path('live'), parts).catch(() => {});
+  }
+
   /** Change a piece of the live session safely when several players write at once. */
   async liveTx<T>(sub: string, fn: (cur: T | null) => T | undefined) {
     const r = this.remote;
@@ -720,15 +728,19 @@ class Store extends Phaser.Events.EventEmitter {
     return n;
   }
 
-  /** Pick up the eggs the chickens laid. Returns how many. */
-  takeEggs() {
-    let n = 0;
+  /** Eggs still to be found in the pen. */
+  eggsLeft() {
+    return eggsLeftOn(this.s, this.now());
+  }
+
+  /** Put eggs found in the pen in the storehouse. Returns what the family got for them. */
+  gatherEggs(meal: number, count: number) {
+    let got = { egg: 0, wool: 0 };
     this.apply((s, now) => {
-      const got = takeEggsOn(s, now);
-      if (s === this.s) n = got;
+      const r = gatherEggsOn(s, meal, count, now);
+      if (s === this.s) got = r;
     });
-    if (n) this.remote?.post(`picked up ${n} ${itemName('egg', n)} from the chickens`);
-    return n;
+    return got;
   }
 
   mood(id: CatId) {
@@ -761,7 +773,7 @@ class Store extends Phaser.Events.EventEmitter {
 }
 
 function gameName(g: LiveGame) {
-  return { swap: 'Crop Swap', fishing: 'a fishing contest', roundup: 'Animal Round-up', kitchen: 'Kitchen Rush' }[g];
+  return { swap: 'Crop Swap', fishing: 'a fishing contest', eggs: 'Egg Hunt', kitchen: 'Kitchen Rush' }[g];
 }
 
 export const store = new Store();

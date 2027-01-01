@@ -743,6 +743,20 @@ export function drawTrough(g: G, state: 'hungry' | 'eating' | 'eggs', eggs: numb
   }
 }
 
+/** An egg lying in the pen, in its little straw nest or bare on the ground, resting at local (0, 0). */
+export function drawPenEgg(g: G, nest: boolean) {
+  if (nest) {
+    g.fillStyle(C.strawLine, 1);
+    g.fillEllipse(0, 4, 40, 18);
+    g.fillStyle(C.woodDark, 0.5);
+    g.fillEllipse(0, 4, 30, 11);
+  }
+  g.fillStyle(C.strawLine, 1);
+  g.fillEllipse(0, -4, 19, 24);
+  g.fillStyle(0xfffaf0, 1);
+  g.fillEllipse(0, -4, 16, 21);
+}
+
 /** Chicken, feet at local (0,0). Faces right; flip for left. */
 export function drawChicken(g: G, frame: number) {
   g.clear();

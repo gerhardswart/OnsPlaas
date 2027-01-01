@@ -12,7 +12,7 @@ import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { itemName, ItemId } from '../game/items';
 import { atFence, headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
 import { buildGround, isSolid, Ground, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
-import { WATER_MAX } from '../game/state';
+import { HENS, WATER_MAX } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
 import { buildPalace, palaceProps } from '../world/palace';
 import { loadLook } from '../save';
@@ -625,12 +625,12 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
-  /** Corn in the trough, eggs in the nest, and a bubble above when the chickens want corn or the eggs are ready. */
+  /** Corn in the trough, eggs in the nest, and a bubble above when the chickens want corn or there are eggs to find. */
   private refreshTrough() {
     const t = this.trough;
     if (!t) return;
     const state = store.hens();
-    const eggs = store.s.hens?.n ?? 0;
+    const eggs = Math.min(4, store.eggsLeft());
     t.g.show(`trough:${state}:${eggs}`, { x: -T * 0.5, y: -T * 0.5, w: T * 3, h: T * 2 }, this.res, (g) => drawTrough(g, state, eggs));
     if (state === 'eating') {
       t.marker.hide();
@@ -651,27 +651,36 @@ export class FarmScene extends Phaser.Scene {
     });
   }
 
-  /** The trough: pick up the eggs, or give the chickens corn. */
+  /** The trough: give the chickens corn, or look for the eggs they laid. */
   private useTrough(p: Prop) {
     const x = (p.x + p.w / 2) * T;
     const y = p.y * T - T * 0.4;
-    const state = store.hens();
-    if (state === 'eggs') {
-      const n = store.takeEggs();
-      if (!n) return;
-      sfx.harvest();
-      this.toast(`+${n} ${itemName('egg', n)}`, x, y);
-      this.burst((p.x + 1.5) * T, (p.y + 0.5) * T, C.gold);
-    } else if (state === 'eating') {
-      this.toast(`Yum! Eggs in ${fmt(store.eggSeconds())}`, x, y);
-    } else {
-      const n = store.feedHens();
-      if (n) {
-        sfx.plant();
-        this.toast(`Yum! ${n} corn for the chickens`, x, y);
-        this.burst((p.x + 0.5) * T, (p.y + 0.5) * T, C.corn);
-      } else this.ui.say('The chickens want corn. Choose corn seeds and grow some!');
-    }
+    if (store.hens() !== 'hungry') return this.useFedPen(x, y);
+    const n = store.feedHens();
+    if (!n) return this.sayHungry();
+    sfx.plant();
+    this.toast(`Yum! ${n} corn for the chickens`, x, y);
+    this.burst((p.x + 0.5) * T, (p.y + 0.5) * T, C.corn);
+  }
+
+  /** The pen: Egg Hunt, once every chicken has had its corn and laid. */
+  private usePen() {
+    if (store.hens() === 'hungry') return this.sayHungry();
+    this.useFedPen((PEN.x + PEN.w / 2) * T, (PEN.y + 0.8) * T);
+  }
+
+  private useFedPen(x: number, y: number) {
+    if (store.hens() === 'eggs') this.goMini('Eggs');
+    else this.toast(`Yum! Eggs in ${fmt(store.eggSeconds())}`, x, y);
+  }
+
+  private sayHungry() {
+    const have = store.s.store.corn;
+    this.ui.say(
+      have >= HENS
+        ? `The chickens are hungry! Tap their trough to give them ${HENS} corn.`
+        : `The chickens are hungry! Give them ${HENS} corn first. You have ${have}.`,
+    );
   }
 
   // ---------- Tapping and doing ----------
@@ -856,7 +865,7 @@ export class FarmScene extends Phaser.Scene {
     this.player.lookAt(job.rect.x + job.rect.w / 2, job.rect.y + job.rect.h / 2);
     if (job.kind === 'plot') this.usePlot(job.tx, job.ty);
     else if (job.kind === 'pond') this.goMini('Fishing');
-    else if (job.kind === 'pen') this.goMini('Roundup');
+    else if (job.kind === 'pen') this.usePen();
     else this.useProp(job.prop);
   }
 
@@ -881,7 +890,7 @@ export class FarmScene extends Phaser.Scene {
     const hy = Math.floor((this.player.y - 4) / T);
     if (store.plot(hx, hy)) return this.usePlot(hx, hy);
     if (this.ground[ty]?.[tx] === 'w') return this.goMini('Fishing');
-    if (this.ground[ty]?.[tx] === 'N') return this.goMini('Roundup');
+    if (this.ground[ty]?.[tx] === 'N') return this.usePen();
   }
 
   /** Draw the seed bag or watering can in the farmer's hand, on the side they face. */
@@ -1364,7 +1373,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
-  goMini(key: 'Fishing' | 'Kitchen' | 'Roundup' | 'CropSwap', data?: { join?: boolean }) {
+  goMini(key: 'Fishing' | 'Kitchen' | 'Eggs' | 'CropSwap', data?: { join?: boolean }) {
     this.stick = null;
     this.stickG.clear();
     this.job = null;

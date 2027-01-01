@@ -10,8 +10,13 @@ teamwork over competition. All characters, art and the world are original.
 ## Status
 
 **New: corn for the chickens.** Corn is a new crop (4 minutes, gives 4). Tap the trough by the animal pen to feed the
-chickens: each eats one corn, and 3 minutes later there is an egg for each in the nest beside it. Tap again to pick the
-eggs up. Chickens that are not fed are fine, they just wait. Animal Round-up still gives eggs and wool as before.
+chickens: all four eat or none do (4 corn), and 3 minutes later their eggs lie in the pen. Chickens that are not fed
+are fine, they just wait.
+
+**New: Egg Hunt** (in place of Animal Round-up). Once the chickens have been fed and have laid, tap the pen or the nest
+and find the 8 eggs. Hens sit on eggs until you walk up to them, and bumping into a sheep makes you drop an egg, which
+rolls away unbroken. Easy, Normal and Tricky change how much the animals get in the way. Finding the last egg also brings
+2 wool. Each meal gives its eggs once: eggs nobody found stay in the pen for the next hunt.
 
 **New: the farm cats.** The game is now about keeping the farm cats happy. Mielie (lazy, naps in the sun),
 Koekie (greedy) and Vlekkie (curious, follows farmers) live on the farm, each with its own favourite treat.
@@ -45,7 +50,7 @@ every mini game has a **Play together** button. Everyone else on the farm sees a
 with a **Join** button, and the one who started presses Start:
 **Crop Swap** together has everyone filling one big family order, each on their own board, the **fishing contest**
 runs for 2 minutes with a live scoreboard (everyone keeps their fish, plus a family bonus),
-**Animal Round-up** together has every farmer herding the same animals, and **Kitchen Rush**
+**Egg Hunt** together has every farmer looking for eggs in the same pen, and **Kitchen Rush**
 together passes the pot around: each player does one step of the recipe. On the farm you see
 what each family member is holding, and walking has soft footsteps. The **Say hi** button
 shows an emoji over your farmer's head for everyone on the farm.
@@ -74,7 +79,7 @@ farm the whole family fights the same monsters: hits add up, a beaten monster is
 its loot lands once, and Christoffel's defeat sends everyone in the woods home together. The woods have their own calm
 music with birdsong, a livelier tune once Christoffel is awake, and little monster sounds.
 
-Phase 3 added Harvest Rush (now replaced by Crop Swap), Kitchen Rush, Animal Round-up, family projects (the bridge and
+Phase 3 added Harvest Rush (now replaced by Crop Swap), Kitchen Rush, Animal Round-up (now replaced by Egg Hunt), family projects (the bridge and
 the greenhouse) and Easy/Normal/Tricky. Phase 2 made it one shared farm per family, joined
 with a 6-letter code.
 
@@ -143,7 +148,7 @@ src/
                      world/around.ts  walking around the animal pen's fence
   game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
-                     Fishing, CropSwap, Kitchen, Roundup (shared pieces in mini.ts)
+                     Fishing, CropSwap, Kitchen, Eggs (shared pieces in mini.ts)
   sfx.ts             small synthesised sound effects
   net/firebase.ts    Firebase settings and anonymous sign-in
   net/remote.ts      the shared farm, noticeboard and members in the Realtime Database

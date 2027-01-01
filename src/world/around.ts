@@ -1,5 +1,5 @@
 /**
- * Walking around a fenced box instead of through it: the farm's animal pen, and the pen in Animal Round-up.
+ * Walking around a fenced box instead of through it: the farm's animal pen.
  * A box holds every spot where a body's feet would be in (or on) the fence. Its edges are free to stand on.
  */
 import { TILE as T } from '../config';
