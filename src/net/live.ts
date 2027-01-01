@@ -7,13 +7,13 @@
 import type { Difficulty } from '../settings';
 import type { ItemId } from '../game/items';
 
-export type LiveGame = 'swap' | 'fishing' | 'roundup' | 'kitchen';
+export type LiveGame = 'swap' | 'fishing' | 'eggs' | 'kitchen';
 
-export const LIVE_SCENE: Record<LiveGame, string> = { swap: 'CropSwap', fishing: 'Fishing', roundup: 'Roundup', kitchen: 'Kitchen' };
+export const LIVE_SCENE: Record<LiveGame, string> = { swap: 'CropSwap', fishing: 'Fishing', eggs: 'Eggs', kitchen: 'Kitchen' };
 export const LIVE_NAME: Record<LiveGame, string> = {
   swap: 'Crop Swap',
   fishing: 'a fishing contest',
-  roundup: 'Animal Round-up',
+  eggs: 'Egg Hunt',
   kitchen: 'Kitchen Rush',
 };
 
@@ -41,10 +41,11 @@ export interface LiveState {
   scores?: Record<string, number>;
   /** Crop Swap: each player's crops so far (carrot, wheat, berry, pumpkin) and moves left. */
   swap?: Record<string, number[]>;
-  /** Animal Round-up: animal positions from the host, and each farmer's position. */
-  herd?: { a: number[][] };
-  /** Animal Round-up: the pen as fractions (of 1000) of the host's field: x, y, w, h, gate left, gate right. */
-  pen?: number[];
+  /** Egg Hunt, from the host: animals (x, y, 1 + the egg it sits on) and eggs (x, y, in a nest / taken / dropped). */
+  herd?: { a: number[][]; e?: number[][] };
+  /** Egg Hunt: when the chickens had the meal these eggs came from. */
+  meal?: number;
+  /** Egg Hunt: each farmer's position. */
   pos?: Record<string, number[]>;
   /** Kitchen Rush: the shared recipe and whose turn it is. */
   cook?: { r: number; step: number; stars: number; order: string[]; prog?: number; needle?: number; zone?: number; by?: Record<string, number> };
@@ -55,7 +56,7 @@ export interface LiveState {
   reward?: Partial<Record<ItemId, number>>;
 }
 
-const GAMES: LiveGame[] = ['swap', 'fishing', 'roundup', 'kitchen'];
+const GAMES: LiveGame[] = ['swap', 'fishing', 'eggs', 'kitchen'];
 
 /** A lobby nobody started goes stale after 15 minutes; a game after 30. */
 export function parseLive(raw: unknown, now: number): LiveState | null {

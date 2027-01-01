@@ -41,6 +41,11 @@ export interface FarmState {
   projects: Partial<Record<ProjectId, ProjectState>>;
   /** The chickens' last meal, until its eggs are picked up. Left out while the trough is empty. */
   hens?: { at: number; n: number };
+  /**
+   * Eggs already found from the meal of this time. Kept beside `hens`, not in it: a phone still on 1.0.0
+   * rebuilds `hens` from the parts it knows, which would bring found eggs back.
+   */
+  found?: { at: number; n: number };
 }
 
 /**
@@ -60,8 +65,12 @@ export interface ProjectState {
 
 export const WATER_MAX = 8;
 
-/** The chickens in the pen. Each eats one corn and lays one egg for it. */
+/** The chickens in the pen. They all eat, or none do: one corn each. */
 export const HENS = 4;
+/** Eggs a chicken lays in the pen for its corn. */
+export const EGGS_EACH = 2;
+/** Wool from the sheep when the last egg of a meal is found. */
+export const HUNT_WOOL = 2;
 /** How long after a meal the eggs are ready (ms). */
 export const LAY_MS = 3 * 60 * 1000;
 
@@ -168,6 +177,9 @@ export function normalise(raw: unknown): FarmState | null {
   const hens = r.hens;
   delete s.hens;
   if (typeof hens?.at === 'number' && typeof hens.n === 'number' && hens.n > 0) s.hens = { at: hens.at, n: Math.min(HENS, hens.n) };
+  const found = r.found;
+  delete s.found;
+  if (s.hens && found?.at === s.hens.at && typeof found.n === 'number') s.found = { at: found.at, n: found.n };
   // Only keep plots that still exist on the map
   for (const k of Object.keys(s.plots)) {
     const p = r.plots?.[k];
@@ -229,28 +241,43 @@ export function harvestOn(s: FarmState, x: number, y: number) {
 
 // ---------- Chickens ----------
 
-/** What the chickens are up to: waiting for corn, eating, or done with eggs in the nest. */
+/** What the chickens are up to: waiting for corn, eating, or done, with eggs in the pen. */
 export function hensNow(s: FarmState, now: number): 'hungry' | 'eating' | 'eggs' {
   if (!s.hens) return 'hungry';
   return now - s.hens.at >= LAY_MS ? 'eggs' : 'eating';
 }
 
-/** Put corn in the empty trough, one for each chicken (or as many as there are). Returns how many. */
+/** Put corn in the empty trough, one for each chicken. Returns how many (0 when there is not enough for all). */
 export function feedHensOn(s: FarmState, now: number) {
-  const n = Math.min(HENS, s.store.corn);
-  if (s.hens || n <= 0) return 0;
-  s.store.corn -= n;
-  s.hens = { at: now, n };
-  return n;
+  if (s.hens || s.store.corn < HENS) return 0;
+  s.store.corn -= HENS;
+  s.hens = { at: now, n: HENS };
+  return HENS;
 }
 
-/** Pick up the eggs from the nest. Returns how many. */
-export function takeEggsOn(s: FarmState, now: number) {
+/** Eggs still to be found in the pen. */
+export function eggsLeftOn(s: FarmState, now: number) {
   if (!s.hens || hensNow(s, now) !== 'eggs') return 0;
-  const n = s.hens.n;
-  addItemOn(s, 'egg', n);
-  delete s.hens;
-  return n;
+  return Math.max(0, s.hens.n * EGGS_EACH - (s.found?.at === s.hens.at ? s.found.n : 0));
+}
+
+/**
+ * Put eggs found in the pen in the storehouse. They must come from the meal of time `at`, and never add up to
+ * more than that meal gave, so players hunting at the same moment cannot double them. The last egg brings
+ * the wool and empties the trough for the next meal.
+ */
+export function gatherEggsOn(s: FarmState, at: number, count: number, now: number) {
+  const left = eggsLeftOn(s, now);
+  if (s.hens?.at !== at || left <= 0 || count <= 0) return { egg: 0, wool: 0 };
+  const egg = Math.min(left, count);
+  const wool = egg === left ? HUNT_WOOL : 0;
+  addItemOn(s, 'egg', egg);
+  if (wool) {
+    addItemOn(s, 'wool', wool);
+    delete s.hens;
+    delete s.found;
+  } else s.found = { at, n: s.hens.n * EGGS_EACH - left + egg };
+  return { egg, wool };
 }
 
 // ---------- Cats ----------

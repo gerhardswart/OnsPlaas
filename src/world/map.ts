@@ -79,7 +79,7 @@ export const PROPS: Prop[] = [
   { kind: 'greenhouse', x: 21, y: 2, w: 4, h: 4, label: 'Old greenhouse: project', note: 'A family project will repair this.' },
   { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Crop Swap', note: 'Ring the bell for Crop Swap.' },
   { kind: 'well', x: 13, y: 8, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
-  { kind: 'trough', x: 8, y: 13, w: 2, h: 1, label: 'Chicken food', note: 'Feed the chickens corn and they lay eggs.' },
+  { kind: 'trough', x: 8, y: 13, w: 2, h: 1, label: 'Chicken food', note: 'Feed the chickens 4 corn, then find their eggs in the pen.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
   { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Die Bos', note: 'Follow the path left into the woods.', to: 'woods' },
   { kind: 'post', x: 13, y: 2, w: 1, h: 1, label: 'Die Paleis', note: "Follow the path up to Lord Snorbaard's palace.", to: 'palace' },
@@ -125,7 +125,7 @@ export function arriveAt(map: MapId, from: MapId) {
 
 /** Where the pond is, for drawing it as one rounded shape. */
 export const POND = { x: 19, y: 14, w: 5, h: 4 };
-/** The animal pen. Tap it to start Animal Round-up. */
+/** The animal pen. Tap it to start Egg Hunt once the chickens are fed. */
 export const PEN = { x: 7, y: 14, w: 5, h: 4 };
 /** The first field. */
 export const FIELD = { x: 3, y: 6, w: 8, h: 5 };
