@@ -649,6 +649,9 @@ export class UIScene extends Phaser.Scene {
     }
   }
 
+  /** What went wrong with the last tap in Settings, shown once at the bottom of the panel. */
+  private settingsNote = '';
+
   /** Settings for this device: music, sounds, how the farmer walks, and how hard the games are. */
   private fillSettings(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
     const rows: { label: string; value: string; pick: () => void }[] = [
@@ -689,11 +692,12 @@ export class UIScene extends Phaser.Scene {
       label: 'Cat reminder',
       value: REMINDER_NAME[settings.reminder],
       pick: () => {
-        if (!store.code) return this.say('Reminders work on a family farm');
+        this.settingsNote = store.code ? '' : 'Reminders work on a family farm';
+        if (!store.code) return;
         const next = REMINDER_ORDER[(REMINDER_ORDER.indexOf(settings.reminder) + 1) % REMINDER_ORDER.length];
         void setReminder(next).then((wrong) => {
           if (!this.scene.isActive()) return;
-          if (wrong) this.say(wrong);
+          this.settingsNote = wrong;
           // The phone may have asked first, so show what it became
           if (this.panelKind === 'settings') this.open('settings');
         });
@@ -717,7 +721,7 @@ export class UIScene extends Phaser.Scene {
     const cols = (a.h - u(28)) / rows.length < u(56) ? 2 : 1;
     const colW = (a.w - u(10) * (cols - 1)) / cols;
     const rowH = Math.min(u(84), (a.h - u(28)) / Math.ceil(rows.length / cols));
-    const bw = Math.min(170, (colW / DPR) * 0.5);
+    const bw = Math.min(170, (colW / DPR) * (cols > 1 ? 0.44 : 0.5));
     rows.forEach((row, i) => {
       const x = a.x + (i % cols) * (colW + u(10));
       const y = a.y + Math.floor(i / cols) * rowH;
@@ -730,7 +734,7 @@ export class UIScene extends Phaser.Scene {
         button(this, x + colW - u(12) - u(bw / 2), y + rowH / 2, row.value, () => {
           sfx.tap();
           row.pick();
-          if (row.label !== 'Progress' && row.label !== 'Updates' && row.label !== 'Cat reminder') this.open('settings');
+          if (row.label !== 'Progress' && row.label !== 'Updates') this.open('settings');
         }, { w: bw, size: 16, fill: row.label === 'Progress' ? 0xf1cfc4 : 0xeadfc8, color: row.label === 'Progress' ? '#9a3a24' : hex(C.ink) }),
       );
     });
@@ -744,7 +748,8 @@ export class UIScene extends Phaser.Scene {
       b.fillCircle(bx, by, u(11));
       c.add([b, text(this, bx, by, '!', 12, hex(C.cream), 700)]);
     }
-    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(10), 'Tap a button to change it', 13, hex(0x6b5a45), 600));
+    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(10), this.settingsNote || 'Tap a button to change it', this.settingsNote ? 14 : 13, this.settingsNote ? '#9a3a24' : hex(0x6b5a45), 600));
+    this.settingsNote = '';
   }
 
   /** Updates: this version, what is waiting, and a button to check. The game never updates by itself. */

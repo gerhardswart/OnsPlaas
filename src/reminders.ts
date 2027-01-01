@@ -1,6 +1,7 @@
 import { getMessaging, onRegistered, register, unregister } from 'firebase/messaging';
 import { get, ref, update } from 'firebase/database';
 import { connectFirebase } from './net/firebase';
+import { STORAGE } from './config';
 import { settings, saveSettings, Reminder, REMINDER_HOURS } from './settings';
 
 /**
@@ -43,7 +44,7 @@ async function address(again = false): Promise<string> {
 function problem() {
   if ('Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator) return '';
   const apple = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
-  return apple ? 'Add the game to your Home Screen first, and open it from there' : 'This browser cannot show reminders';
+  return apple ? 'Add the game to your Home Screen first' : 'This browser cannot show reminders';
 }
 
 function remember(r: Reminder) {
@@ -64,7 +65,7 @@ export async function setReminder(r: Reminder): Promise<string> {
     if (why) return why;
     if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
       remember('off');
-      return 'Allow notifications for this game in your phone settings first';
+      return 'Allow notifications in your phone settings first';
     }
   }
   remember(r);
@@ -76,16 +77,24 @@ export async function setReminder(r: Reminder): Promise<string> {
       return '';
     } catch {
       if (settings.reminder === r) remember('off');
-      return r === 'off' ? 'Could not turn it off. Try again when you are online.' : 'Could not set the reminder. Try again later.';
+      return r === 'off' ? 'Could not turn it off. Try again later.' : 'Could not set it. Try again later.';
     }
   });
   chain = job;
   return job;
 }
 
+function lastCared() {
+  try {
+    return Number(localStorage.getItem(STORAGE.cared)) || null;
+  } catch {
+    return null;
+  }
+}
+
 async function save(r: Exclude<Reminder, 'off'>, fid: string) {
   const hour = REMINDER_HOURS[r];
-  await update(await note(), { fid, hour, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, from: firstDay(hour) });
+  await update(await note(), { fid, hour, cared: lastCared(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, from: firstDay(hour) });
 }
 
 /** When the family farm opens: keep the address and time zone right, and notice if notifications were blocked. */
@@ -112,8 +121,14 @@ export async function refreshReminder() {
 
 /** This player petted or fed a cat: no reminder needed today. */
 export function caredForCat() {
+  const now = Date.now();
+  try {
+    localStorage.setItem(STORAGE.cared, String(now)); // for a reminder turned on later today
+  } catch {
+    /* ignore */
+  }
   if (settings.reminder === 'off') return;
   void note()
-    .then((at) => update(at, { cared: Date.now() }))
+    .then((at) => update(at, { cared: now }))
     .catch(() => {});
 }

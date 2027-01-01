@@ -20,5 +20,6 @@ export const STORAGE = {
   farm: 'onsplaas.farm.v1',
   settings: 'onsplaas.settings.v1',
   family: 'onsplaas.family.v1',
+  cared: 'onsplaas.cared.v1',
   feedSeen: 'onsplaas.feedseen.v1',
 };
