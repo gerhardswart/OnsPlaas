@@ -9,15 +9,16 @@ import { WoodsMonsters, Mob } from './woodsMonsters';
 import { WildsNet } from '../net/wilds';
 import { CAMP } from '../world/woods';
 import { rollLoot, BOSS_LOOT } from '../game/monsters';
-import { CookStep, itemName, ItemId, RECIPES, TreatKind } from '../game/items';
+import { CookStep, itemName, ItemId, RECIPES, TREATS, TreatKind } from '../game/items';
 import { Design, unpackDesign } from '../game/icing';
 import { drawIcing, drawTop } from '../art/icing';
 import { atFence, headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
 import { BRIDGE, buildGround, isSolid, Ground, HOUSE_DOOR, KITCHEN_DOOR_COL, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
-import { HENS, WATER_MAX, currentBuild } from '../game/state';
+import { HENS, WATER_MAX, currentBuild, pilesOf } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
 import { buildPalace, palaceProps } from '../world/palace';
 import { buildKitchen, KITCHEN_PROPS, KOEKIE_DECO, KOEKIE_HOME, STEPS } from '../world/kitchen';
+import { drawPile } from '../art/dishes';
 import { CHEF_BOX, ChefPose, drawChef, drawDish, drawKitchenProp, drawRoom, ROOM_BOX } from '../art/kitchen';
 import { cooking } from '../game/cooking';
 import type { KitchenData } from './KitchenScene';
@@ -97,7 +98,7 @@ type Job =
   | { kind: 'pen'; rect: Rect };
 
 /** What the farmer stands by: its buttons (a cat) or the build that Lord Snorbaard wants (him, or the place it goes) are shown beside it. */
-export type Near = { kind: 'cat'; id: CatId } | { kind: 'build' | 'shed' | 'book' | 'deco'; rect: Rect } | { kind: 'step'; step: CookStep; rect: Rect };
+export type Near = { kind: 'cat'; id: CatId } | { kind: 'build' | 'shed' | 'book' | 'deco' | 'wash' | 'cafe'; rect: Rect } | { kind: 'step'; step: CookStep; rect: Rect };
 
 /** How far the farmer can step away from what they stand by before its buttons close. */
 const LEAVE = T * 2;
@@ -151,6 +152,8 @@ export class FarmScene extends Phaser.Scene {
   private bubble?: Phaser.GameObjects.Container;
   /** In the kitchen: Koekie, the picture over the next place to go, and the food that hops while someone is busy there. */
   private helper: { g: Baked; x: number; y: number; walkT: number } | null = null;
+  /** In the kitchen: the plates that wait to be washed. */
+  private plates: Baked | null = null;
   private nextSign: { g: Baked; ring: Phaser.GameObjects.Graphics; x: number; y: number } | null = null;
   private marker!: Phaser.GameObjects.Graphics;
   private highlight!: Phaser.GameObjects.Graphics;
@@ -221,6 +224,7 @@ export class FarmScene extends Phaser.Scene {
     this.trough = null;
     this.helper = null;
     this.nextSign = null;
+    this.plates = null;
     this.target = null;
     this.job = null;
     this.walkKey = '';
@@ -1117,6 +1121,8 @@ export class FarmScene extends Phaser.Scene {
     const b = cooking.now();
     const at = b ? STEPS[b.step].koekie : cooking.fresh ? KOEKIE_DECO : KOEKIE_HOME;
     this.helper = { g: new Baked(this), x: at.x * T, y: at.y * T, walkT: 0 };
+    const sink = KITCHEN_PROPS.find((p) => p.kind === 'sink')!;
+    this.plates = new Baked(this, sink.x * T, sink.y * T).setDepth((sink.y + sink.h) * T - 1);
     this.nextSign = { g: new Baked(this).setDepth(9000), ring: this.add.graphics().setDepth(9001), x: 0, y: 0 };
   }
 
@@ -1126,6 +1132,10 @@ export class FarmScene extends Phaser.Scene {
     const h = this.helper;
     const sign = this.nextSign;
     if (!h || !sign) return;
+    // Plates to wash pile up by the sink, with foam in the water
+    const piles = pilesOf(store.s);
+    if (piles) this.plates?.show(`plates:${piles}`, { x: -T, y: -T, w: T * 5, h: T * 3 }, this.res, (g) => drawPile(g, piles));
+    else this.plates?.hide();
     const b = cooking.now();
     const l = store.live;
     if (!b && !this.switching && !this.ui.panelOpen && l?.game === 'kitchen' && l.phase === 'done' && store.inLive() && cooking.seen !== l.id) {
@@ -1202,6 +1212,8 @@ export class FarmScene extends Phaser.Scene {
     const b = cooking.now();
     if (p.kind === 'book') return b ? null : { kind: 'book', rect: this.rectOf(p) };
     if (p.kind === 'decotable') return !b?.mine && cooking.toDecorate() ? { kind: 'deco', rect: this.rectOf(p) } : null;
+    if (p.kind === 'sink') return !b?.mine && pilesOf(store.s) ? { kind: 'wash', rect: this.rectOf(p) } : null;
+    if (p.kind === 'cafe') return !b?.mine && TREATS.some((t) => store.s.store[t] > 0) ? { kind: 'cafe', rect: this.rectOf(p) } : null;
     return b?.mine && STEPS[b.step].place === p.kind ? { kind: 'step', step: b.step, rect: this.rectOf(p) } : null;
   }
 
@@ -1673,6 +1685,8 @@ export class FarmScene extends Phaser.Scene {
       case 'choptable':
       case 'mixtable':
       case 'oven':
+      case 'sink':
+      case 'cafe':
       case 'decotable': {
         const spot = this.kitchenSpot(p);
         if (spot) this.near = spot;
@@ -1714,7 +1728,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
-  goMini(key: 'Fishing' | 'Kitchen' | 'Decorate' | 'Eggs' | 'CropSwap', data?: { join?: boolean } | KitchenData) {
+  goMini(key: 'Fishing' | 'Kitchen' | 'Decorate' | 'Wash' | 'Cafe' | 'Eggs' | 'CropSwap', data?: { join?: boolean } | KitchenData) {
     this.near = null;
     this.ui.showNear(null, null);
     this.stick = null;

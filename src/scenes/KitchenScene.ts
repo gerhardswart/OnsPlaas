@@ -311,7 +311,7 @@ export class KitchenScene extends Phaser.Scene {
     const last = cooking.stepDone(star);
     const out = last ? cooking.finish(won.every(Boolean)) : null;
     if (out) {
-      store.addItem(out.recipe.treat, out.n);
+      store.baked(out.recipe.treat, out.n);
       cooking.isOut(out.recipe.treat);
     }
     this.time.delayedCall(1100, () => {
@@ -345,7 +345,7 @@ export class KitchenScene extends Phaser.Scene {
     const l = store.live;
     const first = await store.liveClaimReward();
     if (first) {
-      store.addItem(r.treat, n);
+      store.baked(r.treat, n);
       store.event(`and the family baked ${n} ${itemName(r.treat, n)} together`);
       store.liveEnd(cook.by ?? {}, { reward });
     }

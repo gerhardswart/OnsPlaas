@@ -49,6 +49,8 @@ export interface FarmState {
   found?: { at: number; n: number };
   /** The newest design in icing for each kind of treat (game/icing.ts). The next cat to get that treat sees it. */
   deco?: Partial<Record<TreatKind, Design>>;
+  /** Treats baked since the plates were last washed (see WASH_EVERY). Older versions leave it alone. */
+  dishes?: number;
 }
 
 /**
@@ -212,6 +214,7 @@ export function normalise(raw: unknown): FarmState | null {
   s.projects = projects;
   s.deco = readDesigns(r.deco);
   if (!s.deco) delete s.deco;
+  s.dishes = typeof r.dishes === 'number' && r.dishes > 0 ? Math.min(DISHES_MAX, Math.floor(r.dishes)) : 0;
   return s;
 }
 
@@ -391,6 +394,37 @@ export function decorateOn(s: FarmState, treat: TreatKind, design: Design) {
   const deco = (s.deco ??= {});
   if (design.s) deco[treat] = design;
   else delete deco[treat];
+  return true;
+}
+
+/** The cat café: one more purr for the family when every cat has its plate. */
+export function cafeOn(s: FarmState, now: number) {
+  s.purrs += 1;
+  finishReadyOn(s, now);
+}
+
+// ---------- Washing up ----------
+
+/** Every three bakes leave a pile of plates by the sink, and no more than two piles wait there. */
+export const WASH_EVERY = 3;
+const DISHES_MAX = WASH_EVERY * 2;
+/** What can turn up under the plates: one of these for a clean pile. */
+export const WASH_FINDS: ItemId[] = ['carrot', 'wheat', 'egg', 'berry'];
+
+/** Something came out of the oven (or the pan): into the storehouse with it, and one more dirty dish. */
+export function bakedOn(s: FarmState, treat: TreatKind, n: number) {
+  addItemOn(s, treat, n);
+  s.dishes = Math.min(DISHES_MAX, (s.dishes ?? 0) + 1);
+}
+
+/** How many piles of plates wait by the sink. Baking goes on all the same. */
+export const pilesOf = (s: FarmState) => Math.floor((s.dishes ?? 0) / WASH_EVERY);
+
+/** One pile is clean. Returns false when someone else just washed the last one. */
+export function washOn(s: FarmState, find: ItemId) {
+  if (pilesOf(s) < 1 || !WASH_FINDS.includes(find)) return false;
+  s.dishes = (s.dishes ?? 0) - WASH_EVERY;
+  addItemOn(s, find, 1);
   return true;
 }
 

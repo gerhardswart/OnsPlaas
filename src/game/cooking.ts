@@ -168,7 +168,7 @@ export const cooking = {
   putAway(): ItemId | null {
     const done = this.finish(false);
     if (!done) return null;
-    store.addItem(done.recipe.treat, 1);
+    store.baked(done.recipe.treat, 1);
     return done.recipe.treat;
   },
 
@@ -177,7 +177,7 @@ export const cooking = {
     const t = liveCook();
     if (!t) return;
     const r = RECIPES[t.cook.r] ?? RECIPES[0];
-    if (Object.keys(t.l.players).length === 1 && (await store.liveClaimReward())) store.addItem(r.treat, 1);
+    if (Object.keys(t.l.players).length === 1 && (await store.liveClaimReward())) store.baked(r.treat, 1);
     await store.liveLeave();
   },
 

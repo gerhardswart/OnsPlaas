@@ -7,6 +7,8 @@
  *   Chopping table   (left)          Koekie throws the food, you cut it
  *   Mixing table     (right)         roll the dough, or keep the bowl spinning in the air
  *   Decorating table (left, lower) draw with icing on a treat, whenever you like
+ *   The sink         (top middle)    wash the plates that every few bakes leave behind
+ *   Cat café         (right, lower)  the farm's own cats order treats that were baked
  *
  * It sits at the bottom of a map as big as the others, so the way out works like their paths.
  */
@@ -21,6 +23,8 @@ export const KITCHEN_PROPS: Prop[] = [
   { kind: 'choptable', x: ROOM.x, y: ROOM.y + 6, w: 3, h: 2, label: 'Chopping table', note: 'Cut the food that Koekie throws.' },
   { kind: 'mixtable', x: ROOM.x + 6, y: ROOM.y + 6, w: 3, h: 2, label: 'Mixing table', note: 'Roll the dough, or keep the bowl spinning in the air.' },
   { kind: 'decotable', x: ROOM.x, y: ROOM.y + 9, w: 3, h: 2, label: 'Decorating table', note: 'Bake biscuits, a tart, a fish cake or pancakes to decorate.' },
+  { kind: 'sink', x: ROOM.x + 3, y: ROOM.y + 1, w: 3, h: 2, label: 'Sink', note: 'All clean! Baking leaves plates to wash here.' },
+  { kind: 'cafe', x: ROOM.x + 6, y: ROOM.y + 9, w: 3, h: 2, label: 'Cat café', note: 'Bake treats first, then your cats come to eat here.' },
   { kind: 'crate', x: ROOM.x, y: ROOM.y + 12, w: 1, h: 1, label: 'Wheat', note: 'From the field.' },
   { kind: 'crate', x: ROOM.x + 1, y: ROOM.y + 12, w: 1, h: 1, label: 'Corn', note: 'From the field.' },
   { kind: 'crate', x: ROOM.x + 8, y: ROOM.y + 12, w: 1, h: 1, label: 'Pumpkins', note: 'From the field.' },

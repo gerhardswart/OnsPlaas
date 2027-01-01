@@ -5,6 +5,7 @@ import { drawFish, drawItem } from './icons';
 import { catDef } from '../game/cats';
 import { TILE } from '../config';
 import { ROOM } from '../world/kitchen';
+import { drawCafe } from './dishes';
 import { KITCHEN_DOOR_COL, Prop } from '../world/map';
 import type { CutFood, ItemId, Recipe } from '../game/items';
 
@@ -563,6 +564,10 @@ export function drawKitchenProp(g: G, p: Prop) {
       }
       return;
     }
+    case 'sink':
+      return; // part of the room; the plates beside it come and go (art/dishes.ts)
+    case 'cafe':
+      return drawCafe(g, w / 2);
     default: {
       // A crate of food from the farm
       g.fillEllipse(w / 2, h - 4, 48, 10);

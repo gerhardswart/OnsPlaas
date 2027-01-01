@@ -66,6 +66,8 @@ export type PropKind =
   | 'mixtable'
   | 'oven'
   | 'decotable'
+  | 'sink'
+  | 'cafe'
   | 'crate';
 
 export interface Prop {

@@ -7,7 +7,10 @@ import {
   FarmState,
   petOn,
   feedOn,
+  bakedOn,
+  cafeOn,
   decorateOn,
+  washOn,
   pickGiftOn,
   giftReady,
   moodOf,
@@ -698,6 +701,28 @@ class Store extends Phaser.Events.EventEmitter {
     if (s) this.event(`decorated a ${itemName(treat, 1)}`);
   }
 
+  /** A treat is ready. */
+  baked(treat: TreatKind, n: number) {
+    this.apply((f) => bakedOn(f, treat, n));
+  }
+
+  /** A pile of plates is clean. Returns false when it was washed already. */
+  wash(find: ItemId) {
+    let ok = false;
+    this.apply((f) => {
+      const done = washOn(f, find);
+      if (f === this.s) ok = done;
+    });
+    if (ok) this.event(`washed the plates and found 1 ${itemName(find, 1)}`);
+    return ok;
+  }
+
+  /** Every cat in the café has its plate. */
+  cafeDone() {
+    this.applyAndCelebrate((s, now) => cafeOn(s, now));
+    this.event('gave every cat a plate in the cat café (+1 purr)');
+  }
+
   /** Give a cat a treat from the storehouse. */
   feedCat(id: CatId, treat: TreatKind) {
     let r: ReturnType<typeof feedOn> = null;
@@ -784,7 +809,7 @@ class Store extends Phaser.Events.EventEmitter {
 }
 
 function gameName(g: LiveGame) {
-  return { swap: 'Crop Swap', fishing: 'a fishing contest', eggs: 'Egg Hunt', kitchen: 'Kitchen Rush' }[g];
+  return { swap: 'Crop Swap', fishing: 'a fishing contest', eggs: 'Egg Hunt', kitchen: 'Kitchen Rush', cafe: 'Cat café' }[g];
 }
 
 export const store = new Store();
