@@ -229,27 +229,42 @@ export function drawSpinBowl(g: G, mix: number) {
   g.fillEllipse(0, 0, 84, 9);
 }
 
-/** The oven. Top middle at (0, 0). The dial's middle is at (0, OVEN.dial). */
-export const OVEN = { w: 222, h: 345, dial: 132, r: 74 };
-export const OVEN_BOX = { x: -113, y: -2, w: 226, h: 355 };
-export function drawOven(g: G, tray: (g: G) => void) {
-  const { w, h } = OVEN;
+/** The oven, with the treat behind glass and a wood fire under it. Top middle at (0, 0). `food` and `fire` are the middles of both. */
+export const OVEN = { w: 222, h: 262, food: 95, shelf: 128, fire: { y: 205, top: 168, h: 74, w: 184 } };
+export const OVEN_BOX = { x: -113, y: -2, w: 226, h: 272 };
+export function drawOven(g: G) {
+  const { w, h, fire } = OVEN;
   g.fillStyle(C.shadow, 0.18);
   g.fillRoundedRect(-w / 2, 6, w, h, 18);
   g.fillStyle(C.roof, 1);
   g.fillRoundedRect(-w / 2, 0, w, h, 18);
   g.fillStyle(C.roofDark, 1);
   g.fillRoundedRect(-w / 2, 0, w, 15, 7);
-  g.fillStyle(C.cream, 1);
-  g.fillRoundedRect(-92, 27, 184, 124, 14);
-  g.fillRoundedRect(-60, 158, 120, 8, 4);
   g.fillStyle(0x3d2a20, 1);
-  g.fillRoundedRect(-92, 172, 184, 140, 14);
-  g.fillStyle(C.fire, 0.55);
-  g.fillRoundedRect(-82, 182, 164, 120, 10);
-  g.fillStyle(0x5b6670, 1);
-  g.fillRoundedRect(-80, 268, 160, 7, 3);
-  tray(g);
+  g.fillRoundedRect(-92, 27, 184, 128, 14);
+  g.fillRoundedRect(-92, fire.top, 184, fire.h, 14);
+  g.fillStyle(C.fire, 0.4);
+  g.fillRoundedRect(-82, 37, 164, 108, 10);
+  g.fillStyle(0x8a98a3, 1);
+  g.fillRoundedRect(-78, OVEN.shelf, 156, 6, 3);
+  // Logs
+  for (const [x, y] of [[-44, 234], [4, 234], [-20, 226]] as const) {
+    g.fillStyle(C.trunk, 1);
+    g.fillRoundedRect(x - 20, y - 5, 58, 11, 5);
+    g.fillStyle(C.wood, 1);
+    g.fillCircle(x + 34, y + 0.5, 4.4);
+  }
+}
+
+/** One flame of the fire, its foot at (0, 0), 30 tall. */
+export const FLAME_BOX = { x: -13, y: -32, w: 26, h: 42 };
+export function drawFlame(g: G) {
+  g.fillStyle(C.fire, 1);
+  g.fillCircle(0, -3, 11);
+  g.fillTriangle(-10.4, -7, 10.4, -7, 2, -31);
+  g.fillStyle(C.fireLight, 1);
+  g.fillCircle(0, 0, 6);
+  g.fillTriangle(-5.6, -2, 5.6, -2, 0, -17);
 }
 
 /** A storehouse item drawn inside other art, centred at (x, y). */

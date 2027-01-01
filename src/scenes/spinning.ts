@@ -8,6 +8,7 @@ import { text, u } from '../ui';
 import { sfx } from '../sfx';
 import type { Difficulty } from '../settings';
 import type { Chef, Stage } from './chopping';
+import type { StepGame } from './step';
 
 /**
  * How hard spinning is. `circles` mixes the bowl, `turns` is how often it changes direction, `sink` how fast the
@@ -29,7 +30,7 @@ const FULL = Math.PI * 2;
  * Now and then it has to turn the other way. A bowl that sinks is caught and thrown up again, and what is
  * mixed stays mixed. Works in CSS pixels.
  */
-export class Spinning {
+export class Spinning implements StepGame {
   /** Circles done, and how often the bowl came down. */
   mixed = 0;
   drops = 0;
@@ -70,8 +71,14 @@ export class Spinning {
     this.layout(st);
   }
 
+  get share() {
+    return this.mixed / this.L.circles;
+  }
+
   layout(st: Stage) {
     this.st = st;
+    // Koekie stands right under the bowl
+    this.chef.x = u(st.w / 2);
     const catTop = st.ct - 44 * st.chef.s;
     const r = Phaser.Math.Clamp(Math.min(st.w * 0.3, (catTop - st.top + 24) / 2), 58, 150);
     this.mid = { x: st.w / 2, y: st.top + r - 4, r };

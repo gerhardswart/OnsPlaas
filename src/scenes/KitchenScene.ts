@@ -1,35 +1,29 @@
 import Phaser from 'phaser';
 import { C, hex } from '../art/palette';
-import { Baked, freeze, resFor } from '../art/bake';
-import { drawKitchen, drawOven, OVEN, OVEN_BOX } from '../art/kitchen';
+import { Baked, freeze } from '../art/bake';
+import { drawKitchen } from '../art/kitchen';
 import { DPR } from '../config';
-import { button, text, u } from '../ui';
-import { drawItem, itemIcon } from '../art/icons';
+import { text, u } from '../ui';
+import { itemIcon } from '../art/icons';
 import { CookStep, ItemId, itemName, Recipe, RECIPES } from '../game/items';
 import { STEPS } from '../world/kitchen';
 import { cooking, LiveCook } from '../game/cooking';
 import { store } from '../game/store';
-import { Difficulty } from '../settings';
 import { sfx } from '../sfx';
 import { topBar, rewardCard, leave, restartOnResize, Together, togetherResult } from './mini';
 import { LiveState } from '../net/live';
 import { Chef, CHOP_LEVELS, Chopping, Stage } from './chopping';
 import { SPIN_LEVELS, Spinning } from './spinning';
+import { OVEN_LEVELS, OvenWatch } from './ovenWatch';
+import type { StepEnd, StepGame } from './step';
 import type { FarmScene } from './FarmScene';
-
-/** Baking: how wide the gold part of the dial is, and how fast the needle swings. */
-const LEVELS: Record<Difficulty, { zone: number; speed: number }> = {
-  easy: { zone: 0.3, speed: 0.5 },
-  normal: { zone: 0.2, speed: 0.75 },
-  tricky: { zone: 0.13, speed: 1.05 },
-};
 
 /** Why the close-up opens: wait for the family to bake together, do the next step, or show what the family baked. */
 export type KitchenData = { join: true } | { host: number } | { step: true } | { result: true };
 
 /**
  * Kitchen Rush, up close. The farmer walks around the kitchen map (FarmScene) and opens this at a table or the
- * oven for one step of the recipe: chopping.ts, spinning.ts, or the oven's dial here. What is being baked
+ * oven for one step of the recipe: chopping.ts, spinning.ts, ovenWatch.ts. What is being baked
  * lives in game/cooking.ts. Every treat comes out fine; a star for each step bakes a second one for free.
  */
 export class KitchenScene extends Phaser.Scene {
@@ -38,19 +32,13 @@ export class KitchenScene extends Phaser.Scene {
   private recipe: Recipe = RECIPES[0];
   private at = 0;
   private stepT = 0;
-  private needle = 0;
-  private needleDir = 1;
-  private zoneAt = 0.6;
   private layer: Phaser.GameObjects.GameObject[] = [];
-  private art!: Phaser.GameObjects.Graphics;
   private status!: Phaser.GameObjects.Text;
   private room: Baked | null = null;
   private chef!: Chef;
   private stage!: Stage;
-  private chop: Chopping | null = null;
-  private spin: Spinning | null = null;
-  private oven: Baked | null = null;
-  private ovenScale = 1;
+  /** The mini game of this step. */
+  private play: StepGame | null = null;
   /** Baking together: the session this step belongs to. */
   private live: string | null = null;
   /** The ingredients the host took for a baking together that has not started yet. */
@@ -66,10 +54,6 @@ export class KitchenScene extends Phaser.Scene {
     this.opened = (data && Object.keys(data).length ? data : { step: true }) as KitchenData;
   }
 
-  private get L() {
-    return LEVELS[cooking.difficulty];
-  }
-
   private get step(): CookStep {
     return this.recipe.steps[this.at];
   }
@@ -78,13 +62,10 @@ export class KitchenScene extends Phaser.Scene {
     this.phase = 'wait';
     this.layer = [];
     this.room = null;
-    this.chop = null;
-    this.spin = null;
-    this.oven = null;
+    this.play = null;
     this.live = null;
     this.paid = null;
     this.lastSent = -1;
-    this.art = this.add.graphics().setDepth(9);
     this.status = text(this, 0, 0, '', 21, hex(C.cream), 700).setDepth(30);
     this.status.setStroke(hex(0x6b3d22), u(5));
     this.chef = new Chef(this);
@@ -105,32 +86,24 @@ export class KitchenScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.phase !== 'cook') return;
-      this.chop?.down(p.id, p.x, p.y);
-      this.spin?.down(p.id, p.x, p.y);
+      this.play?.down(p.id, p.x, p.y);
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (this.phase !== 'cook' || !p.isDown) return;
-      this.chop?.move(p.id, p.x, p.y);
-      this.spin?.move(p.id, p.x, p.y);
+      this.play?.move(p.id, p.x, p.y);
     });
-    const onUp = (p: Phaser.Input.Pointer) => {
-      this.chop?.up(p.id);
-      this.spin?.up(p.id);
-    };
+    const onUp = (p: Phaser.Input.Pointer) => this.play?.up(p.id);
     this.input.on('pointerup', onUp);
     this.input.on('pointerupoutside', onUp);
     const kb = this.input.keyboard;
     kb?.on('keydown-ESC', () => this.done());
     kb?.on('keydown-SPACE', (e: KeyboardEvent) => {
-      if (this.phase !== 'cook' || e.repeat) return;
-      if (this.chop) this.chop.key();
-      else if (this.spin) this.spin.key();
-      else this.stopOven();
+      if (this.phase === 'cook' && !e.repeat) this.play?.key();
     });
-    kb?.on('keydown-RIGHT', () => this.spin?.hold(1));
-    kb?.on('keydown-LEFT', () => this.spin?.hold(-1));
-    kb?.on('keyup-RIGHT', () => this.spin?.hold(0));
-    kb?.on('keyup-LEFT', () => this.spin?.hold(0));
+    for (const [k, dir] of [['RIGHT', 1], ['UP', 1], ['LEFT', -1], ['DOWN', -1]] as const) {
+      kb?.on(`keydown-${k}`, () => this.phase === 'cook' && this.play?.hold?.(dir));
+      kb?.on(`keyup-${k}`, () => this.play?.hold?.(0));
+    }
 
     if ('result' in this.opened) {
       const l = store.live;
@@ -174,19 +147,14 @@ export class KitchenScene extends Phaser.Scene {
   private clear() {
     this.layer.forEach((o) => o.destroy());
     this.layer = [];
-    this.art.clear();
     this.status.setText('');
   }
 
   /** Put away what belongs to the step. */
   private tidy() {
     this.clear();
-    this.chop?.destroy();
-    this.chop = null;
-    this.spin?.destroy();
-    this.spin = null;
-    this.oven?.destroy();
-    this.oven = null;
+    this.play?.destroy();
+    this.play = null;
   }
 
   // ---------- Baking together: waiting for the family ----------
@@ -242,9 +210,6 @@ export class KitchenScene extends Phaser.Scene {
     this.at = b.at;
     this.live = b.live?.id ?? null;
     this.stepT = 0;
-    this.needle = 0;
-    this.needleDir = 1;
-    this.zoneAt = b.live?.cook?.zone ?? 0.35 + Math.random() * 0.45;
     this.phase = 'cook';
     this.furnish();
     this.setUp();
@@ -254,8 +219,6 @@ export class KitchenScene extends Phaser.Scene {
   private setUp() {
     const st = this.stage;
     this.clear();
-    this.oven?.destroy();
-    this.oven = null;
     if (this.stepT < 4) {
       // A word or two to begin with, then it gets out of the way
       this.status.setText(STEPS[this.step].help).setAlpha(1);
@@ -264,51 +227,34 @@ export class KitchenScene extends Phaser.Scene {
     }
     this.drawChips();
     this.chef.place(st);
-    const diff = cooking.difficulty;
-    const r = this.recipe;
-    if (this.step === 'chop') {
-      const L = CHOP_LEVELS[diff];
-      if (this.chop) return this.chop.layout(st);
-      this.chop = new Chopping(this, this.chef, st, r.cut ?? 'carrot', r.chop, L, () => {
-        const star = this.chop!.slips <= L.slips;
-        this.stepDone(star, star ? 'Super chopping!' : 'All chopped!');
-      });
-      return;
-    }
-    if (this.step === 'stir') {
-      // Koekie stands right under the bowl
-      this.chef.x = u(st.w / 2);
-      const L = SPIN_LEVELS[diff];
-      if (this.spin) return this.spin.layout(st);
-      this.spin = new Spinning(this, this.chef, st, r.mix, L, () => {
-        const star = this.spin!.drops <= L.drops;
-        this.stepDone(star, star ? 'Super spinning!' : 'All mixed!');
-      });
-      return;
-    }
-    // The oven stands in the counter, with Stop under it (or beside it on a phone on its side)
-    const side = st.h < 480;
-    const bottom = side ? st.h - 8 : Math.min(st.ct + 75, st.h - 96);
-    const s = Phaser.Math.Clamp((bottom - st.top - (side ? 0 : 10)) / OVEN.h, 0.5, 1.25);
-    const x = st.w < 500 ? st.w - (OVEN.w * s) / 2 - 24 : st.w / 2;
-    this.ovenScale = DPR * s;
-    this.oven = new Baked(this, u(x), u(bottom - OVEN.h * s)).setDepth(8);
-    this.oven.show(`oven:${this.recipe.treat}`, OVEN_BOX, resFor(this.ovenScale), (g) => drawOven(g, (o) => this.drawTray(o, this.recipe.treat))).setArtScale(this.ovenScale);
-    this.chef.x = Math.min(this.chef.x, u(Math.max(36, x - (OVEN.w * s) / 2 - 15 * st.chef.s)));
-    const bx = side ? Math.min(st.w - 78, x + (OVEN.w * s) / 2 + 100) : st.w / 2;
-    const b = button(this, u(bx), u(side ? st.ct - 40 : st.h - 50), 'Stop', () => this.stopOven(), { w: side ? 140 : 190, size: 24, fill: 0x3f9a4a });
-    b.setDepth(30);
-    this.layer.push(b);
+    if (this.play) this.play.layout(st);
+    else this.play = this.newGame(st);
   }
 
-  /** Two of the treats on the oven's tray. */
-  private drawTray(g: Phaser.GameObjects.Graphics, treat: ItemId) {
-    for (const x of [-70, 4]) {
-      g.save();
-      g.translateCanvas(x, 205);
-      g.scaleCanvas(1.4, 1.4);
-      drawItem(g, treat);
-      g.restore();
+  /** The mini game of each step. Small slips are fine; few enough of them earn the star. */
+  private newGame(st: Stage): StepGame {
+    const diff = cooking.difficulty;
+    const r = this.recipe;
+    const end: StepEnd = (star, msg) => this.stepDone(star, msg);
+    switch (this.step) {
+      case 'chop': {
+        const L = CHOP_LEVELS[diff];
+        const game: Chopping = new Chopping(this, this.chef, st, r.cut ?? 'carrot', r.chop, L, () => {
+          const star = game.slips <= L.slips;
+          end(star, star ? 'Super chopping!' : 'All chopped!');
+        });
+        return game;
+      }
+      case 'stir': {
+        const L = SPIN_LEVELS[diff];
+        const game: Spinning = new Spinning(this, this.chef, st, r.mix, L, () => {
+          const star = game.drops <= L.drops;
+          end(star, star ? 'Super spinning!' : 'All mixed!');
+        });
+        return game;
+      }
+      case 'bake':
+        return new OvenWatch(this, this.chef, st, r.treat, OVEN_LEVELS[diff], end);
     }
   }
 
@@ -335,13 +281,6 @@ export class KitchenScene extends Phaser.Scene {
       g.fillRoundedRect(u(x + 2), u(20), u(each - 4), u(34), u(17));
       this.layer.push(text(this, u(x + each / 2), u(37), (won[i] && done ? '★ ' : '') + STEPS[s].name, each < 70 ? 14 : 16, hex(done ? C.cream : C.ink), 700).setDepth(21));
     });
-  }
-
-  /** Bake: stop the needle. */
-  private stopOven() {
-    if (this.phase !== 'cook' || this.step !== 'bake') return;
-    const inZone = Math.abs(this.needle - this.zoneAt) < this.L.zone / 2;
-    this.stepDone(inZone, inZone ? 'Golden brown!' : 'A little crispy, still tasty!');
   }
 
   private pop(msg: string, star: boolean) {
@@ -427,18 +366,11 @@ export class KitchenScene extends Phaser.Scene {
   update(_time: number, dtMs: number) {
     const dt = Math.min(dtMs / 1000, 0.05);
     if (this.phase !== 'cook' && this.phase !== 'pause') return;
-    this.chop?.update(dt);
-    this.spin?.update(dt);
+    this.play?.update(dt);
     if (this.phase === 'cook') {
       this.stepT += dt;
-      if (this.step === 'bake') {
-        this.needle += this.needleDir * this.L.speed * dt;
-        if (this.needle >= 1) (this.needle = 1), (this.needleDir = -1);
-        if (this.needle <= 0) (this.needle = 0), (this.needleDir = 1);
-      }
       this.sendProgress(dtMs);
     }
-    if (this.oven) this.drawDial(this.oven);
   }
 
   /** Baking together: the others in the kitchen see how far this step is. */
@@ -447,40 +379,11 @@ export class KitchenScene extends Phaser.Scene {
     this.sendT -= dtMs;
     if (this.sendT > 0) return;
     this.sendT = 250;
-    const f = this.chop ? this.chop.cuts / CHOP_LEVELS[cooking.difficulty].cuts : this.spin ? this.spin.mixed / SPIN_LEVELS[cooking.difficulty].circles : 0.5;
+    const f = this.play?.share ?? 0;
     // Never 0: the others see that someone is busy
     const v = Math.max(0.01, Math.min(1, Math.round(f * 100) / 100));
     if (v === this.lastSent) return;
     this.lastSent = v;
     void store.liveSet('cook/prog', v);
-  }
-
-  /** The needle and the gold part on the oven's dial, and the fire. */
-  private drawDial(oven: Baked) {
-    const g = this.art;
-    g.clear();
-    const s = this.ovenScale;
-    const cx = oven.x;
-    const cy = oven.y + OVEN.dial * s;
-    const rr = OVEN.r * s;
-    const A0 = Math.PI * 1.08;
-    const A1 = Math.PI * 1.92;
-    const ang = (f: number) => A0 + (A1 - A0) * f;
-    const arc = (color: number, from: number, to: number) => {
-      g.lineStyle(18 * s, color, 1);
-      g.beginPath();
-      g.arc(cx, cy, rr, ang(from), ang(to));
-      g.strokePath();
-    };
-    arc(0xe2d2ae, 0, 1);
-    arc(C.gold, Math.max(0, this.zoneAt - this.L.zone / 2), Math.min(1, this.zoneAt + this.L.zone / 2));
-    const na = ang(this.needle);
-    g.lineStyle(6 * s, C.ink, 1);
-    g.lineBetween(cx, cy, cx + Math.cos(na) * rr * 1.03, cy + Math.sin(na) * rr * 1.03);
-    g.fillStyle(C.ink, 1);
-    g.fillCircle(cx, cy, 9 * s);
-    // The fire flickers
-    g.fillStyle(C.fireLight, 0.4 + 0.15 * Math.sin(this.stepT * 6));
-    g.fillEllipse(cx, cy + 156 * s, 140 * s, 24 * s);
   }
 }

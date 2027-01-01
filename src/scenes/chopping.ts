@@ -7,6 +7,7 @@ import { text, u } from '../ui';
 import { sfx } from '../sfx';
 import type { CutFood } from '../game/items';
 import type { Difficulty } from '../settings';
+import type { StepGame } from './step';
 
 /** Where things stand in the kitchen, in CSS pixels. */
 export interface Stage {
@@ -75,7 +76,7 @@ interface Swipe {
  * The chopping step: Koekie throws the recipe's food in the air and the player swipes through it.
  * Food that falls down uncut is thrown again, so the bowl always gets full. Works in CSS pixels.
  */
-export class Chopping {
+export class Chopping implements StepGame {
   cuts = 0;
   slips = 0;
   private air: Flyer[] = [];
@@ -107,6 +108,10 @@ export class Chopping {
     this.count = text(scene, 0, 0, '', 20, hex(C.cream), 700).setDepth(10).setStroke('#3f6f95', u(5));
     for (let i = 0; i < L.wool; i++) this.woolAt.push(Math.floor(((i + 0.35 + Math.random() * 0.5) * L.cuts) / L.wool));
     this.layout(st);
+  }
+
+  get share() {
+    return this.cuts / this.L.cuts;
   }
 
   /** Put everything in its place, also after the screen changed size. Food in the air is thrown again. */
