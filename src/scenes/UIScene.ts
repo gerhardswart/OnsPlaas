@@ -21,6 +21,7 @@ import { LIVE_NAME, LIVE_SCENE } from '../net/live';
 import type { FarmScene } from './FarmScene';
 import { loadLook } from '../save';
 import { askReset } from '../reset';
+import { updates, onUpdates, checkForUpdates, applyUpdate } from '../update';
 
 const NOTES = ['Hello, family!', 'Please water the crops', 'I fed the cats!', 'Thank you!', 'Come fishing with me', 'Good night!'];
 
@@ -49,7 +50,7 @@ function ago(at: number, now: number) {
   return `${Math.round(h / 24)} d ago`;
 }
 
-type PanelKind = 'cats' | 'cat' | 'store' | 'seeds' | 'family' | 'projects' | 'settings';
+type PanelKind = 'cats' | 'cat' | 'store' | 'seeds' | 'family' | 'projects' | 'settings' | 'updates';
 const DIFF_ORDER: Difficulty[] = ['easy', 'normal', 'tricky'];
 const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', tricky: 'Tricky' };
 
@@ -94,6 +95,10 @@ export class UIScene extends Phaser.Scene {
     store.on('connection', onChange);
     const onLive = () => this.buildInvite();
     store.on('live', onLive);
+    const offUpdates = onUpdates(() => {
+      this.buildHud(); // the badge on Menu and Settings
+      if (this.panelKind === 'updates') this.open('updates');
+    });
     const onResize = () => {
       this.picker?.destroy();
       this.picker = null;
@@ -107,6 +112,7 @@ export class UIScene extends Phaser.Scene {
       store.off('feed', onFeed);
       store.off('connection', onChange);
       store.off('live', onLive);
+      offUpdates();
       this.scale.off('resize', onResize);
     });
     this.events.on('wake', () => {
@@ -256,7 +262,7 @@ export class UIScene extends Phaser.Scene {
     for (let i = 0; i < 3; i++) mb.fillRoundedRect(mx + u(16), m + pillH / 2 - u(9) + i * u(7.5), u(22), u(3.5), u(1.75));
     const ml = text(this, mx + u(46), m + pillH / 2, 'Menu', 16, hex(C.ink), 700).setOrigin(0, 0.5);
     c.add([mb, ml]);
-    if (catsCall || projReady) {
+    if (catsCall || projReady || updates.latest) {
       const b = this.add.graphics();
       b.fillStyle(C.roof, 1);
       b.fillCircle(mx + mw - u(4), m + u(4), u(11));
@@ -475,7 +481,7 @@ export class UIScene extends Phaser.Scene {
           this.scene.start('Title');
         },
       },
-      { label: 'Settings', icon: (g, x, y, r) => (drawGear(g, x, y, r), []), go: () => this.open('settings') },
+      { label: 'Settings', badge: updates.latest ? '!' : undefined, icon: (g, x, y, r) => (drawGear(g, x, y, r), []), go: () => this.open('settings') },
     );
 
     const rowH = u(58);
@@ -661,7 +667,7 @@ export class UIScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x1d2b1f, 0.55).setInteractive();
     dim.on('pointerup', () => this.close());
     const pw = Math.min(W - u(24), u(kind === 'store' ? 800 : 560));
-    const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' || kind === 'projects' || kind === 'cat' ? 560 : kind === 'cats' ? 520 : kind === 'settings' ? 450 : 440));
+    const ph = Math.min(H - u(24), u(kind === 'store' ? 560 : kind === 'family' || kind === 'projects' || kind === 'cat' ? 560 : kind === 'cats' ? 520 : kind === 'settings' ? 530 : 440));
     const px = (W - pw) / 2;
     const py = (H - ph) / 2;
     const card = this.add.graphics();
@@ -683,6 +689,13 @@ export class UIScene extends Phaser.Scene {
     if (kind === 'family') this.fillFamily(c, area);
     if (kind === 'projects') this.fillProjects(c, area);
     if (kind === 'settings') this.fillSettings(c, area);
+    if (kind === 'updates') {
+      // A way back to Settings, left of the title
+      const back = button(this, px + u(38), py + u(30), '←', () => this.open('settings'), { w: 48, size: 18, fill: 0xeadfc8, color: hex(C.ink) });
+      title.setX(px + u(74));
+      c.add(back);
+      this.fillUpdates(c, area);
+    }
   }
 
   /** Settings for this device: music, sounds, how the farmer walks, and how hard the games are. */
@@ -721,6 +734,7 @@ export class UIScene extends Phaser.Scene {
         },
       },
     ];
+    rows.push({ label: 'Updates', value: 'Open', pick: () => this.open('updates') });
     rows.push({
       label: 'Progress',
       value: 'Reset',
@@ -734,24 +748,95 @@ export class UIScene extends Phaser.Scene {
         });
       },
     });
-    const rowH = Math.min(u(84), (a.h - u(50)) / rows.length);
-    const bw = Math.min(170, (a.w / DPR) * 0.5);
+    // A phone on its side is too low for one column: use two, so every button keeps its full size
+    const cols = (a.h - u(28)) / rows.length < u(56) ? 2 : 1;
+    const colW = (a.w - u(10) * (cols - 1)) / cols;
+    const rowH = Math.min(u(84), (a.h - u(28)) / Math.ceil(rows.length / cols));
+    const bw = Math.min(170, (colW / DPR) * 0.5);
     rows.forEach((row, i) => {
-      const y = a.y + i * rowH;
+      const x = a.x + (i % cols) * (colW + u(10));
+      const y = a.y + Math.floor(i / cols) * rowH;
       const bg = this.add.graphics();
       bg.fillStyle(0xf4ecd8, 1);
-      bg.fillRoundedRect(a.x, y + u(5), a.w, rowH - u(10), u(16));
+      bg.fillRoundedRect(x, y + u(3), colW, rowH - u(6), u(16));
       c.add(bg);
-      c.add(text(this, a.x + u(18), y + rowH / 2, row.label, 18, hex(C.ink), 700).setOrigin(0, 0.5));
+      c.add(text(this, x + u(18), y + rowH / 2, row.label, 18, hex(C.ink), 700).setOrigin(0, 0.5));
       c.add(
-        button(this, a.x + a.w - u(12) - u(bw / 2), y + rowH / 2, row.value, () => {
+        button(this, x + colW - u(12) - u(bw / 2), y + rowH / 2, row.value, () => {
           sfx.tap();
           row.pick();
-          if (row.label !== 'Progress') this.open('settings');
+          if (row.label !== 'Progress' && row.label !== 'Updates') this.open('settings');
         }, { w: bw, size: 16, fill: row.label === 'Progress' ? 0xf1cfc4 : 0xeadfc8, color: row.label === 'Progress' ? '#9a3a24' : hex(C.ink) }),
       );
     });
-    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(22), 'Tap a button to change it', 13, hex(0x6b5a45), 600));
+    if (updates.latest) {
+      // The same badge as on Menu, on the corner of the Updates button
+      const i = rows.findIndex((r) => r.label === 'Updates');
+      const bx = a.x + (i % cols) * (colW + u(10)) + colW - u(18);
+      const by = a.y + Math.floor(i / cols) * rowH + rowH / 2 - u(18);
+      const b = this.add.graphics();
+      b.fillStyle(C.roof, 1);
+      b.fillCircle(bx, by, u(11));
+      c.add([b, text(this, bx, by, '!', 12, hex(C.cream), 700)]);
+    }
+    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(10), 'Tap a button to change it', 13, hex(0x6b5a45), 600));
+  }
+
+  /** Updates: this version, what is waiting, and a button to check. The game never updates by itself. */
+  private fillUpdates(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
+    const { status, latest, lastChecked } = updates;
+    const low = a.h < u(330);
+    const box = (y: number, h: number) => {
+      const g = this.add.graphics();
+      g.fillStyle(0xf4ecd8, 1);
+      g.fillRoundedRect(a.x, y, a.w, h, u(16));
+      c.add(g);
+    };
+    const rowH = u(low ? 40 : 54);
+    box(a.y, rowH);
+    c.add(text(this, a.x + u(18), a.y + rowH / 2, 'Your version', 18, hex(C.ink), 700).setOrigin(0, 0.5));
+    c.add(text(this, a.x + a.w - u(18), a.y + rowH / 2, __VERSION__, 18, hex(C.ink), 700).setOrigin(1, 0.5));
+
+    let head = 'Not checked yet';
+    let more = '';
+    if (status === 'checking') head = 'Checking…';
+    else if (status === 'getting') head = 'Getting the new version…';
+    else if (status === 'get-failed') [head, more] = ['Could not get the new version.', 'You can keep playing this one.'];
+    else if (status === 'check-failed') [head, more] = ['Could not check. Try again later.', 'You can keep playing.'];
+    else if (latest) [head, more] = [`🌱 Version ${latest.version} is ready`, latest.notes];
+    else if (status === 'current') head = '✓ You have the newest version';
+    const msgY = a.y + rowH + u(8);
+    const msgH = u(low ? 74 : 96);
+    box(msgY, msgH);
+    const wrap = a.w - u(32);
+    const t1 = text(this, a.x + u(18), msgY + u(low ? 8 : 14), head, 17, hex(C.ink), 700).setOrigin(0, 0).setAlign('left');
+    const t2 = text(this, a.x + u(18), msgY + u(low ? 32 : 42), more, 14, hex(0x6b5a45), 600).setOrigin(0, 0).setAlign('left');
+    t2.setWordWrapWidth(wrap, true).setMaxLines(2);
+    c.add([t1, t2]);
+
+    const busy = status === 'checking' || status === 'getting';
+    const quiet = { size: 17, fill: 0xeadfc8, color: hex(busy ? 0x9a8c78 : C.ink) };
+    const check = () => {
+      sfx.tap();
+      if (!busy) void checkForUpdates();
+    };
+    const refresh = () => {
+      sfx.tap();
+      if (!busy) void applyUpdate();
+    };
+    const y = msgY + msgH + u(low ? 32 : 38);
+    const mid = a.x + a.w / 2;
+    const full = Math.min(300, a.w / DPR);
+    if (latest && low) {
+      const half = a.w / DPR / 2 - 6;
+      c.add(button(this, a.x + u(half / 2), y, 'Refresh ↻', refresh, { w: half, size: 17 }));
+      c.add(button(this, a.x + a.w - u(half / 2), y, 'Check for updates', check, { ...quiet, w: half }));
+    } else if (latest) {
+      c.add(button(this, mid, y, 'Refresh ↻', refresh, { w: full, size: 18 }));
+      c.add(button(this, mid, y + u(62), 'Check for updates', check, { ...quiet, w: full }));
+    } else c.add(button(this, mid, y, 'Check for updates', check, { ...quiet, w: full }));
+    const when = lastChecked ? `Last checked: ${ago(lastChecked, Date.now())}` : 'Last checked: not yet';
+    c.add(text(this, mid, a.y + a.h - u(8), when, 13, hex(0x6b5a45), 600));
   }
 
   /** Every cat on the farm: its mood, its favourite treat, and a gift if it left one. Tap a cat for its card. */
@@ -1198,6 +1283,7 @@ function titleFor(k: PanelKind) {
   if (k === 'family') return store.code ? `Family farm · ${store.code}` : 'Family';
   if (k === 'projects') return "Lord Snorbaard's builds";
   if (k === 'settings') return 'Settings';
+  if (k === 'updates') return 'Updates';
   if (k === 'cats') return 'The farm cats';
   return k === 'store' ? 'Family storehouse' : 'Choose seeds';
 }
