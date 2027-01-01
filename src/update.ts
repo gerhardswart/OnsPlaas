@@ -2,7 +2,7 @@
  * Notice when a new version of Ons Plaas has been deployed and refresh the game gently.
  *
  * Each release writes its version number and a line on what is new into version.json. A running game checks that file now and then
- * (every few minutes, and whenever the player comes back to the tab or the phone goes online).
+ * (every few minutes, when it opens, and whenever the player comes back to the tab or the phone goes online).
  * When that version is higher than this one (never for an older one), a small notice slides in
  * at the top with a big "Refresh" button. The game never refreshes by itself: the player chooses when.
  * The farm lives in Firebase, so a refresh never loses farm progress.
@@ -48,7 +48,7 @@ export function watchForUpdates() {
   });
   window.addEventListener('online', check);
   setInterval(check, CHECK_EVERY_MS);
-  setTimeout(check, 30 * 1000);
+  check();
 }
 
 function showNotice(version: string, notes: string) {
