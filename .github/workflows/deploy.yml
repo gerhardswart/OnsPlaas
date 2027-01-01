@@ -23,6 +23,7 @@ jobs:
     outputs:
       release: ${{ steps.version.outputs.release }}
       tag: ${{ steps.version.outputs.tag }}
+      notes: ${{ steps.version.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +53,7 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main || { echo "::error::Release only what is on main"; exit 1; }
           newest=$( (git tag -l 'v*.*.*'; echo "$tag") | sort -V | tail -n 1)
           [ "$newest" = "$tag" ] || { echo "::error::$tag is older than $newest"; exit 1; }
+          echo "notes=$(node -p "require('./whats-new.json')[require('./package.json').version]")" >> "$GITHUB_OUTPUT"
           echo "release=true" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run build
@@ -88,6 +90,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.build.outputs.tag }}
+          NOTES: ${{ needs.build.outputs.notes }}
         run: |
           gh release view "$TAG" > /dev/null 2>&1 ||
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "Ons Plaas $TAG" --generate-notes
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Ons Plaas $TAG" --notes "$NOTES"

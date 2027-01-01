@@ -117,7 +117,7 @@ Merging to `main` builds and checks the game but does **not** change the live ga
 version only when you release one (see `.github/workflows/deploy.yml`):
 
 1. In a pull request, raise `version` in `package.json` (and `package-lock.json`, with
-   `npm version 1.1.0 --no-git-tag-version`). Merge it.
+   `npm version 1.1.0 --no-git-tag-version`), and add one short line for players to `whats-new.json`. Merge it.
 2. Release it in one of two ways:
    - **On a phone:** GitHub → **Actions** → **Build and release** → **Run workflow** on `main`.
    - **With a tag:** `git tag v1.1.0 && git push origin v1.1.0`, on the merged commit. If GitHub refuses the

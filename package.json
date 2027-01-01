@@ -1,7 +1,7 @@
 {
   "name": "ons-plaas",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Ons Plaas: a cozy shared family farm game for phones and the web",
   "type": "module",
   "scripts": {
