@@ -9,6 +9,15 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
+**New: a kitchen you walk around in.** Go in at the farmhouse door. Pick a cat treat at the recipe book, then carry it
+from place to place: Koekie (in a chef's hat) runs ahead, and a bubble with a picture hangs over the next place. Stop there
+and a round button opens that step up close. **Chop** at the left table: Koekie throws the food in the air and you swipe
+through it (6, 9 or 12 cuts; leave the ball of wool alone). **Spin** at the right table: Koekie throws the bowl up and you
+swipe in circles to keep it there, and now and then it has to turn the other way (6, 9 or 12 circles; 1, 2 or 4 turns).
+**Bake** in the oven: stop the needle on the gold part. Food that falls is thrown again and a bowl that sinks is caught, so
+nothing can go wrong; few misses earn a star, and a star for every step bakes a second treat for free. Walking out halfway
+still gives the treat. Baking together goes in turns, and everyone else walks around the kitchen and sees how far it is.
+
 **New: a daily cat reminder.** Menu → Settings → **Cat reminder** chooses Morning (8:00), Afternoon (16:00), Evening
 (18:00) or Off. Once a day the phone shows a notification, also when the game is closed, unless that player already
 petted or fed a cat that day. It works on a family farm; on an iPhone, add the game to the Home Screen first.
@@ -57,7 +66,7 @@ with a **Join** button, and the one who started presses Start:
 **Crop Swap** together has everyone filling one big family order, each on their own board, the **fishing contest**
 runs for 2 minutes with a live scoreboard (everyone keeps their fish, plus a family bonus),
 **Egg Hunt** together has every farmer looking for eggs in the same pen, and **Kitchen Rush**
-together passes the pot around: each player does one step of the recipe. On the farm you see
+together passes the bowl around the kitchen: each player does one step of the recipe. On the farm you see
 what each family member is holding, and walking has soft footsteps. The **Say hi** button
 shows an emoji over your farmer's head for everyone on the farm.
 
@@ -152,10 +161,12 @@ src/
   config.ts          tile size, walking speed, storage keys
   art/               palette, characters, buildings, crops, animals, icons (all drawn in code)
   world/map.ts       the farm layout;  world/woods.ts  Die Bos, the woods left of the farm
+                     world/kitchen.ts  the kitchen, and the table of cooking steps and their places
                      world/around.ts  walking around the animal pen's fence
+  game/cooking.ts    the recipe that is being baked now, alone or together
   game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
-                     Fishing, CropSwap, Kitchen, Eggs (shared pieces in mini.ts)
+                     Fishing, CropSwap, Kitchen (with chopping.ts and spinning.ts), Eggs (shared pieces in mini.ts)
   sfx.ts             small synthesised sound effects
   net/firebase.ts    Firebase settings and anonymous sign-in
   net/remote.ts      the shared farm, noticeboard and members in the Realtime Database

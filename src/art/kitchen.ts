@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
 import { C } from './palette';
-import { drawCat } from './cats';
-import { drawFish } from './icons';
+import { drawCat, drawPaw } from './cats';
+import { drawFish, drawItem } from './icons';
 import { catDef } from '../game/cats';
-import type { CutFood } from '../game/items';
+import { TILE } from '../config';
+import { ROOM } from '../world/kitchen';
+import { KITCHEN_DOOR_COL, Prop } from '../world/map';
+import type { CutFood, ItemId, Recipe } from '../game/items';
 
 /**
  * The farmhouse kitchen: the room, Koekie the helper in a chef's hat, the bowl, the pot, the oven
@@ -87,20 +90,29 @@ export function drawKitchen(g: G, w: number, h: number, ct: number, top: number)
   g.fillRect(0, ct - 22, w, 22);
 }
 
-export type ChefPose = 'sit' | 'throw' | 'happy';
+export type ChefPose = 'sit' | 'throw' | 'happy' | 'walk0' | 'walk1';
+/** A chef's hat between a cat's ears, its bottom middle at (x, y). */
+function drawHat(g: G, x: number, y: number) {
+  g.fillStyle(C.white, 1);
+  g.fillCircle(x - 3.4, y - 6, 3.1);
+  g.fillCircle(x + 3.4, y - 6, 3.1);
+  g.fillCircle(x, y - 8, 3.8);
+  g.fillRoundedRect(x - 4.2, y - 6, 8.4, 6, 1);
+  g.fillStyle(0xe0d5bd, 1);
+  g.fillRoundedRect(x - 4.6, y - 2, 9.2, 3.4, 1.2);
+}
+
 export const CHEF_BOX = { x: -24, y: -48, w: 48, h: 54 };
 
 /** Koekie, the greedy cat, as the kitchen helper. Feet at (0, 0), about 45 tall. */
 export function drawChef(g: G, pose: ChefPose) {
   const coat = catDef('koekie')!.coat;
+  if (pose === 'walk0' || pose === 'walk1') {
+    drawCat(g, coat, pose, 3);
+    return drawHat(g, 13, -29.5);
+  }
   drawCat(g, coat, 'sit', pose === 'happy' ? 4 : 3);
-  g.fillStyle(C.white, 1);
-  g.fillCircle(-1.4, -39, 3.1);
-  g.fillCircle(5.4, -39, 3.1);
-  g.fillCircle(2, -41, 3.8);
-  g.fillRoundedRect(-2.2, -39, 8.4, 6, 1);
-  g.fillStyle(0xe0d5bd, 1);
-  g.fillRoundedRect(-2.6, -35, 9.2, 3.4, 1.2);
+  drawHat(g, 2, -33);
   if (pose !== 'throw') return;
   for (const [x0, x, y] of [[7, 16, -24], [-7, -14, -25]] as const) {
     g.lineStyle(4.6, coat.body, 1);
@@ -204,18 +216,17 @@ export function drawYarn(g: G) {
   g.lineBetween(36, 36, 46, 42);
 }
 
-/** The pot for stirring, with a radius of 100: its middle at (0, 0), its bottom at y = 85. */
-export const POT_BOX = { x: -120, y: -62, w: 240, h: 175 };
-export function drawPot(g: G, mix: number) {
-  g.fillStyle(C.shadow, 0.15);
-  g.fillEllipse(0, 85, 215, 26);
-  g.fillStyle(0x5b6670, 1);
-  g.fillRoundedRect(-116, 2, 232, 16, 8);
-  g.fillRoundedRect(-100, -20, 200, 105, 26);
-  g.fillStyle(0x76828c, 1);
-  g.fillEllipse(0, -20, 210, 75);
+/** The bowl that spins in the air, full of mix. Bottom middle at (0, 0); the mix is an ellipse around (0, -60). */
+export const SPIN_BOX = { x: -84, y: -84, w: 168, h: 92 };
+export function drawSpinBowl(g: G, mix: number) {
+  g.fillStyle(0x5f93ba, 1);
+  g.fillEllipse(0, -60, 156, 40);
   g.fillStyle(mix, 1);
-  g.fillEllipse(0, -18, 185, 60);
+  g.fillEllipse(0, -60, 140, 31);
+  g.fillStyle(0x7fb2d6, 1);
+  g.fillPoints([[-78, -58], [-60, -49], [-30, -43], [0, -41], [30, -43], [60, -49], [78, -58], [42, 0], [-42, 0]].map(([x, y]) => ({ x, y })) as Phaser.Math.Vector2[], true);
+  g.fillStyle(0xa9d0ea, 1);
+  g.fillEllipse(0, 0, 84, 9);
 }
 
 /** The oven. Top middle at (0, 0). The dial's middle is at (0, OVEN.dial). */
@@ -239,4 +250,213 @@ export function drawOven(g: G, tray: (g: G) => void) {
   g.fillStyle(0x5b6670, 1);
   g.fillRoundedRect(-80, 268, 160, 7, 3);
   tray(g);
+}
+
+/** A storehouse item drawn inside other art, centred at (x, y). */
+function item(g: G, id: ItemId, x: number, y: number, size: number) {
+  const s = size / 48;
+  g.save();
+  g.translateCanvas(x - size / 2, y - size / 2);
+  g.scaleCanvas(s, s);
+  drawItem(g, id);
+  g.restore();
+}
+
+/** What the cook carries: a basket with the food, or the bowl once something has been done to it. Middle at (0, 0), about 32 wide. */
+export function drawDish(g: G, r: Recipe, stepsDone: number) {
+  if (!stepsDone) {
+    const ids = Object.keys(r.need) as ItemId[];
+    ids.slice(0, 2).forEach((id, i, all) => item(g, id, all.length > 1 ? i * 14 - 7 : 0, -5, 20));
+    g.fillStyle(C.woodDark, 1);
+    g.fillRoundedRect(-15, -1, 30, 14, 4);
+    g.fillStyle(C.wood, 1);
+    g.fillRoundedRect(-15, -1, 30, 4, 2);
+    g.fillRoundedRect(-15, 6, 30, 3, 1.5);
+    return;
+  }
+  const stirred = r.steps.slice(0, stepsDone).includes('stir');
+  g.fillStyle(0x5f93ba, 1);
+  g.fillEllipse(0, 0, 31, 10);
+  g.fillStyle(stirred ? r.mix : r.chop, 1);
+  g.fillEllipse(0, -1, 26, 8);
+  if (!stirred) for (const [x, y] of [[-6, -3], [6, -3], [0, -5]]) g.fillCircle(x, y, 4.4);
+  g.fillStyle(0x7fb2d6, 1);
+  g.fillPoints([{ x: -15.5, y: 0 }, { x: 15.5, y: 0 }, { x: 8.5, y: 13 }, { x: -8.5, y: 13 }] as Phaser.Math.Vector2[], true);
+}
+
+const T = TILE;
+/** The part of the map the kitchen's floor and walls cover, with a little path outside the door. */
+export const ROOM_BOX = { x: ROOM.x * T, y: ROOM.y * T, w: ROOM.w * T, h: ROOM.h * T };
+
+/** The kitchen seen from above: the wooden floor, the back wall with its window and sink, the rug and the door mat. */
+export function drawRoom(g: G) {
+  const X = (t: number) => (ROOM.x + t) * T;
+  const Y = (t: number) => (ROOM.y + t) * T;
+  const { x: left, w } = ROOM_BOX;
+  for (let y = 2; y < ROOM.h; y++) {
+    for (let x = 0; x < ROOM.w; x++) {
+      g.fillStyle((x + y) % 2 ? 0xd5a56c : 0xdcae77, 1);
+      g.fillRect(X(x), Y(y), T, T);
+    }
+    g.fillStyle(0xc4935b, 0.6);
+    g.fillRect(left, Y(y), w, 1.5);
+  }
+  // The back wall
+  g.fillStyle(C.wall, 1);
+  g.fillRect(left, Y(0), w, T * 2);
+  g.fillStyle(C.wallShade, 0.55);
+  for (let r = 0; r < 4; r++) for (let x = r % 2 ? 0 : 12; x < w - 12; x += 24) g.fillRoundedRect(left + x + 1, Y(0) + r * 21 + 1, 22, 19, 3);
+  g.fillStyle(C.woodDark, 1);
+  g.fillRect(left, Y(2) - 11, w, 11);
+  g.fillStyle(C.shadow, 0.12);
+  g.fillRect(left, Y(2), w, 10);
+  // The window
+  const wx = X(3.4);
+  const wy = Y(0.2);
+  g.fillStyle(C.white, 1);
+  g.fillRoundedRect(wx - 5, wy - 5, 112, 66, 6);
+  g.fillStyle(C.window, 1);
+  g.fillRect(wx, wy, 102, 56);
+  g.fillStyle(C.grassA, 1);
+  g.fillRect(wx, wy + 39, 102, 17);
+  g.fillStyle(C.treeMid, 1);
+  g.fillCircle(wx + 76, wy + 30, 12);
+  g.fillStyle(C.white, 1);
+  g.fillRect(wx + 48.5, wy, 5, 56);
+  g.fillStyle(C.roof, 1);
+  g.fillTriangle(wx - 5, wy - 5, wx + 29, wy - 5, wx - 5, wy + 42);
+  g.fillTriangle(wx + 107, wy - 5, wx + 73, wy - 5, wx + 107, wy + 42);
+  // The counter with the sink and two jars
+  const cx = X(2.5);
+  const cy = Y(1.75);
+  g.fillStyle(0xcf9a66, 1);
+  g.fillRect(cx, cy, T * 3.5, 27);
+  g.fillStyle(C.woodDark, 1);
+  g.fillRect(cx, cy + 27, T * 3.5, 29);
+  for (let i = 0; i < 3; i++) {
+    const dw = (T * 3.5) / 3;
+    g.fillStyle(0x9a6a3c, 1);
+    g.fillRoundedRect(cx + i * dw + 3, cy + 30, dw - 6, 23, 4);
+    g.fillStyle(C.gold, 1);
+    g.fillCircle(cx + (i + 0.5) * dw, cy + 36, 2.4);
+  }
+  g.fillStyle(0x9aa6ae, 1);
+  g.fillRoundedRect(cx + 42, cy + 4, 54, 18, 8);
+  g.fillStyle(C.waterLight, 1);
+  g.fillRoundedRect(cx + 47, cy + 8, 44, 10, 5);
+  [C.carrot, C.berry].forEach((c, i) => {
+    const x = cx + 118 + i * 22;
+    g.fillStyle(C.glass, 1);
+    g.fillRoundedRect(x, cy - 12, 17, 25, 4);
+    g.fillStyle(c, 1);
+    g.fillRoundedRect(x + 2, cy - 3, 13, 14, 3);
+    g.fillStyle(C.wood, 1);
+    g.fillRoundedRect(x + 1, cy - 16, 15, 6, 2);
+  });
+  // The rug
+  const rx = X(4.5);
+  const ry = Y(9.6);
+  for (const [c, rw, rh] of [[0x4f7fa6, 152, 100], [C.cream, 133, 86], [0x7fb2d6, 118, 74]] as const) {
+    g.fillStyle(c, 1);
+    g.fillEllipse(rx, ry, rw, rh);
+  }
+  drawPaw(g, rx, ry, 46, C.cream);
+  // The front wall, with the door open to the path
+  const by = Y(ROOM.h);
+  g.fillStyle(C.woodDark, 1);
+  g.fillRect(left, by - 11, w, 11);
+  const dx = KITCHEN_DOOR_COL * T;
+  g.fillStyle(C.path, 1);
+  g.fillRect(dx, by - 11, T, 11);
+  g.fillStyle(C.roof, 1);
+  g.fillRoundedRect(dx - 9, by - 50, T + 18, 34, 5);
+  drawPaw(g, dx + T / 2, by - 33, 24, C.cream);
+}
+
+/** The things in the kitchen, in their own space: top left of their tiles at (0, 0). */
+export function drawKitchenProp(g: G, p: Prop) {
+  const w = p.w * T;
+  const h = p.h * T;
+  g.fillStyle(C.shadow, 0.16);
+  switch (p.kind) {
+    case 'book': {
+      const x = w * 0.6;
+      g.fillEllipse(x, h - 4, 54, 12);
+      g.fillStyle(C.woodDark, 1);
+      g.fillRect(x - 4, h - 40, 8, 36);
+      g.fillRoundedRect(x - 18, h - 11, 36, 7, 3);
+      g.fillStyle(C.wood, 1);
+      g.fillRoundedRect(x - 33, h - 46, 66, 9, 3);
+      g.fillStyle(C.roof, 1);
+      g.fillRoundedRect(x - 31, h - 78, 62, 37, 4);
+      g.fillStyle(C.cream, 1);
+      g.fillRoundedRect(x - 28, h - 81, 27, 36, 3);
+      g.fillRoundedRect(x + 1, h - 81, 27, 36, 3);
+      g.fillStyle(0xcdbf9f, 1);
+      for (let i = 0; i < 3; i++) g.fillRect(x + 6, h - 73 + i * 8, 17, 2.6);
+      item(g, 'tart', x - 14.5, h - 63, 23);
+      return;
+    }
+    case 'oven': {
+      const x = w / 2 - 51;
+      const y = -2;
+      g.fillEllipse(w / 2, h - 2, 106, 13);
+      g.fillStyle(C.roof, 1);
+      g.fillRoundedRect(x, y, 102, h - y, 7);
+      g.fillStyle(0x5b6670, 1);
+      g.fillRoundedRect(x, y, 102, 22, 7);
+      g.fillStyle(0x3d2a20, 1);
+      g.fillEllipse(x + 27, y + 11, 30, 11);
+      g.fillEllipse(x + 75, y + 11, 30, 11);
+      g.fillStyle(C.cream, 1);
+      for (const k of [18, 35, 67, 84]) g.fillCircle(x + k, y + 32, 4);
+      g.fillRoundedRect(x + 22, y + 40, 58, 4, 2);
+      g.fillStyle(0x3d2a20, 1);
+      g.fillRoundedRect(x + 12, y + 47, 78, 42, 6);
+      g.fillStyle(C.fire, 0.55);
+      g.fillRoundedRect(x + 17, y + 52, 68, 32, 4);
+      return;
+    }
+    case 'choptable':
+    case 'mixtable': {
+      const x = p.kind === 'choptable' ? 14 : w - 134;
+      const y = 8;
+      g.fillEllipse(x + 60, h - 6, 128, 14);
+      g.fillStyle(C.woodDark, 1);
+      g.fillRect(x + 6, y + 42, 10, h - y - 48);
+      g.fillRect(x + 104, y + 42, 10, h - y - 48);
+      g.fillStyle(C.wood, 1);
+      g.fillRoundedRect(x, y + 5, 120, 51, 8);
+      g.fillStyle(0xcf9a66, 1);
+      g.fillRoundedRect(x, y, 120, 46, 8);
+      const cx = x + 60;
+      const cy = y + 23;
+      if (p.kind === 'choptable') {
+        g.fillStyle(0xf0cd9b, 1);
+        g.fillRoundedRect(cx - 38, cy - 15, 76, 30, 6);
+        g.fillStyle(C.woodDark, 1);
+        g.fillCircle(cx - 30, cy, 2.8);
+        g.fillStyle(0xc9d2d8, 1);
+        g.fillRoundedRect(cx + 1, cy - 5, 25, 9, 3);
+        g.fillStyle(C.ink, 1);
+        g.fillRoundedRect(cx + 25, cy - 4, 14, 6, 2);
+      } else {
+        g.fillStyle(0xc8553d, 1);
+        g.fillEllipse(cx, cy + 2, 56, 18);
+        g.fillStyle(0xe06a4f, 1);
+        g.fillEllipse(cx, cy, 47, 12);
+      }
+      return;
+    }
+    default: {
+      // A crate of food from the farm
+      g.fillEllipse(w / 2, h - 4, 48, 10);
+      item(g, p.label === 'Wheat' ? 'wheat' : p.label === 'Corn' ? 'corn' : 'pumpkin', w / 2, 10, 32);
+      g.fillStyle(C.woodDark, 1);
+      g.fillRoundedRect(1, 15, 46, 29, 4);
+      g.fillStyle(C.wood, 1);
+      g.fillRoundedRect(1, 15, 46, 8, 3);
+      g.fillRoundedRect(1, 28, 46, 7, 3);
+    }
+  }
 }

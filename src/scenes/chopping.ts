@@ -100,14 +100,12 @@ export class Chopping {
     private food: CutFood,
     private juice: number,
     private L: (typeof CHOP_LEVELS)[Difficulty],
-    /** Following someone else's chopping in a game together: nothing can be cut or missed here. */
-    private watching: boolean,
-    private h: { onFull: () => void },
+    private onFull: () => void,
   ) {
     this.trail = scene.add.graphics().setDepth(14);
     this.bowl = new Baked(scene).setDepth(9);
     this.count = text(scene, 0, 0, '', 20, hex(C.cream), 700).setDepth(10).setStroke('#3f6f95', u(5));
-    if (!watching) for (let i = 0; i < L.wool; i++) this.woolAt.push(Math.floor(((i + 0.35 + Math.random() * 0.5) * L.cuts) / L.wool));
+    for (let i = 0; i < L.wool; i++) this.woolAt.push(Math.floor(((i + 0.35 + Math.random() * 0.5) * L.cuts) / L.wool));
     this.layout(st);
   }
 
@@ -147,7 +145,7 @@ export class Chopping {
 
   private plan() {
     const flying = this.air.filter((f) => !f.wool).length + this.queue.filter((q) => !q.wool).length;
-    const left = this.L.cuts - this.cuts - flying;
+    const left = Math.min(this.L.cuts - this.cuts, this.L.most + 2) - flying;
     if (left > 0) {
       const n = Math.min(left, 1 + Math.floor(Math.random() * this.L.most));
       for (let i = 0; i < n; i++) this.queue.push({ at: this.t + i * 0.13, wool: false });
@@ -170,7 +168,8 @@ export class Chopping {
     // Rise to somewhere in the free part of the wall, and come down anywhere along the counter
     const room = Math.max(40, y - st.top - size / 2);
     const rise = room * (0.6 + Math.random() * 0.4);
-    const up = this.L.up * (0.9 + Math.random() * 0.2);
+    // A little longer in the air on a big screen, so the food is not faster there
+    const up = this.L.up * (0.9 + Math.random() * 0.2) * Phaser.Math.Clamp(Math.sqrt(rise / 330), 0.9, 1.35);
     const g = (2 * rise) / (up * up);
     const reach = Math.min(st.w - size, 760);
     const land = st.w / 2 + (Math.random() - 0.35) * reach * 1.3;
@@ -217,7 +216,7 @@ export class Chopping {
   /** Landed uncut: it hops back to Koekie, who throws it again. */
   private fell(f: Flyer) {
     this.air.splice(this.air.indexOf(f), 1);
-    if (!f.wool && !this.watching && !this.over) {
+    if (!f.wool && !this.over) {
       this.slips++;
       sfx.land();
     }
@@ -248,7 +247,7 @@ export class Chopping {
   // ---------- Cutting ----------
 
   down(id: number, px: number, py: number) {
-    if (this.watching || this.over) return;
+    if (this.over) return;
     const p = { x: px / DPR, y: py / DPR, t: this.t };
     const s: Swipe = { pts: [p], cuts: 0, down: true };
     this.swipes.set(id, s);
@@ -272,7 +271,7 @@ export class Chopping {
 
   /** The keyboard's way to chop: cut the food that is highest up. */
   key() {
-    if (this.watching || this.over) return;
+    if (this.over) return;
     const f = this.air.filter((a) => !a.wool).sort((a, b) => a.y - b.y)[0];
     if (f) this.cut(f, 0);
   }
@@ -311,11 +310,11 @@ export class Chopping {
     sfx.slice(this.cuts);
     this.halves(f, angle);
     this.showBowl();
-    if (this.cuts >= this.L.cuts && !this.watching) {
+    if (this.cuts >= this.L.cuts) {
       this.over = true;
       this.queue = [];
       // What is still in the air (wool) just comes down
-      this.h.onFull();
+      this.onFull();
     }
   }
 
@@ -370,22 +369,6 @@ export class Chopping {
     t.setPosition(Phaser.Math.Clamp(u(x), half, u(this.st.w) - half), Math.max(u(this.st.top + 10), u(y)));
     this.bits.add(t);
     this.scene.tweens.add({ targets: t, y: t.y - u(26), alpha: 0, delay: 450, duration: 450, onComplete: () => this.drop(t) });
-  }
-
-  /** In a game together: show how far the one who is chopping got. */
-  follow(n: number) {
-    while (this.cuts < n) {
-      const f = this.air.filter((a) => a.y < this.st.ct - this.size).sort((a, b) => a.y - b.y)[0];
-      if (f) this.cut(f, 0);
-      else {
-        this.cuts++;
-        this.showBowl();
-      }
-    }
-    if (this.cuts > n) {
-      this.cuts = n;
-      this.showBowl();
-    }
   }
 
   /** The shine behind the finger: thin where it was, thick where it is. */

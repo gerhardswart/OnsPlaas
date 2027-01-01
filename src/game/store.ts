@@ -52,7 +52,7 @@ export type ActResult = { ok: boolean; msg: string; kind?: 'plant' | 'water' | '
 
 type Op = (s: FarmState, now: number) => unknown;
 /** Which map a family member is on (older copies of the game leave it out: the farm). */
-export const mapOf = (m: Member): MapId => (m.pos?.m === 'woods' || m.pos?.m === 'palace' ? m.pos.m : 'farm');
+export const mapOf = (m: Member): MapId => (m.pos?.m === 'woods' || m.pos?.m === 'palace' || m.pos?.m === 'kitchen' ? m.pos.m : 'farm');
 
 export type Tool = 'seeds' | 'can' | 'scythe' | WeaponKind | null;
 
@@ -207,7 +207,7 @@ class Store extends Phaser.Events.EventEmitter {
     if (!this.remote) return;
     const t = Date.now();
     // What the farmer holds goes along, so the family sees it in their hand too
-    const held = this.tool === 'seeds' ? `seeds:${this.s.seed}` : this.tool ?? undefined;
+    const held = this.carrying ?? (this.tool === 'seeds' ? `seeds:${this.s.seed}` : this.tool ?? undefined);
     const r: { x: number; y: number; t?: string; m?: MapId; a?: string; h?: number } | null = pos && { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100 };
     if (r && held) r.t = held;
     // The latest attack goes along too, so the family sees the swing or the arrow
@@ -262,20 +262,22 @@ class Store extends Phaser.Events.EventEmitter {
    */
   map: MapId = 'farm';
   private farmTool: Tool = null;
+  /** What a cook carries through the kitchen (see game/cooking.ts). It shows in their hands instead of a tool. */
+  carrying: string | null = null;
   /** The weapon held last time in the woods: picked up again on the way back in. */
   private weapon: WeaponKind = 'sword';
 
   setMap(map: MapId) {
     if (this.map === map) return;
-    // Weapons are only for the woods; the palace is peaceful, so farm tools are simply carried along
-    if (map === 'woods') {
+    // Weapons are only for the woods, and the kitchen needs free hands: farm tools wait outside both.
+    // The palace is peaceful, so there they are simply carried along.
+    if (this.map === 'woods' && isWeapon(this.tool)) this.weapon = this.tool;
+    if (this.map === 'woods' || this.map === 'kitchen') this.tool = this.farmTool;
+    if (map === 'woods' || map === 'kitchen') {
       this.farmTool = this.tool;
-      this.tool = this.weapon;
-      this.health = this.maxHealth;
-    } else if (this.map === 'woods') {
-      if (isWeapon(this.tool)) this.weapon = this.tool;
-      this.tool = this.farmTool;
+      this.tool = map === 'woods' ? this.weapon : null;
     }
+    if (map === 'woods') this.health = this.maxHealth;
     this.map = map;
     this.changed();
   }

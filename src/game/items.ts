@@ -68,7 +68,7 @@ export const SEED_ORDER: CropKind[] = ['carrot', 'wheat', 'berry', 'pumpkin', 'c
 /** Food that can fly through the kitchen to be chopped. */
 export type CutFood = 'carrot' | 'berry' | 'pumpkin' | 'goldfish';
 
-/** A kitchen step. Chop: swipe through the food Koekie throws. Stir: draw circles in the bowl. Bake: stop the dial in the gold part. */
+/** A kitchen step. Chop: swipe through the food Koekie throws. Stir: swipe in circles to keep the bowl in the air. Bake: stop the dial in the gold part. */
 export type CookStep = 'chop' | 'stir' | 'bake';
 
 export interface Recipe {
@@ -78,7 +78,7 @@ export interface Recipe {
   steps: CookStep[];
   /** What Koekie throws in the chopping step, for recipes that have one. */
   cut?: CutFood;
-  /** The colour of the drops when it is cut, and of the mix in the pot. */
+  /** The colour of the drops when it is cut, and of the mix in the bowl. */
   chop: number;
   mix: number;
 }

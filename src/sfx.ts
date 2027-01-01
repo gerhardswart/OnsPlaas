@@ -229,6 +229,8 @@ export const sfx = {
   slice: (n: number) => { puff(3200, 0.09, 0.07); tone(420 + Math.min(n, 12) * 28, 0.09, 'triangle', 0.05, 0.03, 260); },
   /** Koekie throws something up. */
   toss: () => tone(260, 0.16, 'sine', 0.035, 0, 560),
+  /** The bowl has to spin the other way: two notes that swap. */
+  otherWay: () => { tone(880, 0.12, 'triangle', 0.06); tone(587, 0.2, 'triangle', 0.06, 0.12); },
   /** The ball of wool bounces off. */
   boing: () => { tone(190, 0.16, 'triangle', 0.07, 0, 420); tone(420, 0.2, 'triangle', 0.045, 0.14, 210); },
   caw: () => { tone(300, 0.12, 'sawtooth', 0.03, 0, 220); tone(280, 0.12, 'sawtooth', 0.03, 0.14, 200); },
