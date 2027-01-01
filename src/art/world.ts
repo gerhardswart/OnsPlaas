@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { drawCatLord, drawScratchPost, drawCushions, drawFountain, drawPalace, drawPalaceSite, drawCatStatue } from './catBuilds';
 import { C } from './palette';
+import { drawCan, drawScythe } from './icons';
 import { TILE } from '../config';
 import { Ground, MAP_H, MAP_W, POND, PEN, RIVER_X, BRIDGE, Prop, hash } from '../world/map';
 import { CAMP } from '../world/woods';
@@ -249,13 +250,13 @@ export function drawProp(g: G, p: Prop, repaired = false) {
       );
       g.fillStyle(C.woodDark, 1);
       g.fillRect(w / 2 - T * 0.3, h - T * 0.95, T * 0.6, T * 0.9);
-      // seed sacks
-      for (const sx of [T * 0.35, w - T * 0.35]) {
-        g.fillStyle(0xe9d3a1, 1);
-        g.fillEllipse(sx, h - T * 0.3, T * 0.42, T * 0.5);
-        g.fillStyle(C.leaf, 1);
-        g.fillCircle(sx, h - T * 0.3, 4);
-      }
+      // a can and a scythe on the wall, and a seed sack by the door
+      drawCan(g, T * 0.42, h - T * 0.62, 24);
+      drawScythe(g, w - T * 0.38, h - T * 0.62, 32);
+      g.fillStyle(0xe9d3a1, 1);
+      g.fillEllipse(T * 0.42, h - T * 0.2, T * 0.36, T * 0.38);
+      g.fillStyle(C.leaf, 1);
+      g.fillCircle(T * 0.42, h - T * 0.2, 4);
       break;
     }
     case 'greenhouse': {

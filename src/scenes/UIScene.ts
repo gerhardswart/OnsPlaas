@@ -3,13 +3,13 @@ import { C, hex } from '../art/palette';
 import { button, text, u } from '../ui';
 import { DPR, FONT } from '../config';
 import { store, EMOTES, mapOf } from '../game/store';
-import { FarmState, WATER_MAX, stillNeeds, currentBuild, petWait, giftReady } from '../game/state';
+import { stillNeeds, currentBuild, petWait } from '../game/state';
 import { PROJECTS } from '../game/projects';
 import { CROP_DEFS, ITEM_IDS, ItemId, itemName, SEED_ORDER, TREATS, RECIPES } from '../game/items';
 import { CatId, catDef, MOODS, HAPPY } from '../game/cats';
 import { drawMoodFace, drawPaw } from '../art/cats';
 import { CritterSprite } from '../art/characters';
-import { itemIcon, drawHeart, drawCan, drawCrate, drawDrop, drawScythe, drawSword, drawBow } from '../art/icons';
+import { itemIcon, drawHeart, drawCan, drawCrate, drawScythe, drawSword, drawBow } from '../art/icons';
 import { WEAPONS } from '../game/weapons';
 import { settings, saveSettings, Difficulty, Reminder } from '../settings';
 import { setReminder } from '../reminders';
@@ -50,13 +50,13 @@ function ago(at: number, now: number) {
   return `${Math.round(h / 24)} d ago`;
 }
 
-type PanelKind = 'store' | 'seeds' | 'family' | 'settings' | 'updates';
+type PanelKind = 'store' | 'family' | 'settings' | 'updates';
 const REMINDER_ORDER: Reminder[] = ['off', 'morning', 'afternoon', 'evening'];
 const REMINDER_NAME: Record<Reminder, string> = { off: 'Off', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
 const DIFF_ORDER: Difficulty[] = ['easy', 'normal', 'tricky'];
 const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', tricky: 'Tricky' };
 
-/** Screen-space overlay: purrs, seeds, watering can, storehouse, cats and hints. */
+/** Screen-space overlay: purrs, family, menu, and the buttons beside what the farmer walked up to. */
 export class UIScene extends Phaser.Scene {
   private hud!: Phaser.GameObjects.Container;
   private invite: Phaser.GameObjects.Container | null = null;
@@ -141,8 +141,7 @@ export class UIScene extends Phaser.Scene {
     this.invite = null;
     if (!show || !l) return;
     const W = this.scale.width;
-    const narrow = W / DPR < 640;
-    const y = narrow ? u(132) : u(96);
+    const y = u(96);
     const c = this.add.container(0, 0).setDepth(30);
     this.invite = c;
     const msg = text(this, 0, 0, `${l.hostName} wants to play ${LIVE_NAME[l.game]} together`, 15, hex(C.ink), 700).setOrigin(0, 0.5);
@@ -279,120 +278,9 @@ export class UIScene extends Phaser.Scene {
     c.add(mhit);
     this.buildMenu(W - m, m + pillH + u(10));
 
-    // Hint, under the top row
-    const beside = this.near;
-    const hint = beside?.kind === 'cat' ? catHint(beside.id) : store.map === 'woods' ? woodsHint(store.tool) : store.map === 'palace' ? palaceHint(s) : hintFor(s);
-    const narrow = W / DPR < 640;
-    const hintY = narrow ? m + pillH + u(20) : m + pillH / 2;
-    const ht = text(this, W / 2, hintY, hint, 15, hex(C.ink), 600);
-    ht.setWordWrapWidth(narrow ? W - u(32) : W - u(360), true);
-    const hb = this.add.graphics();
-    const hw = ht.width + u(24);
-    const hh = ht.height + u(10);
-    hb.fillStyle(0xfff3c4, 0.95);
-    hb.fillRoundedRect(W / 2 - hw / 2, hintY - hh / 2, hw, hh, u(12));
-    c.add([hb, ht]);
-    // Lord Snorbaard speaks for himself
-    if (beside?.kind === 'build') [hb, ht].forEach((o) => o.setVisible(false));
-
-    // Bottom left: seed button and watering can
     const r = u(34);
     const by = H - m - r - u(14);
-    // Farm tools stay on the farm; in the woods these buttons are not shown
-    if (store.map === 'farm') {
-      const seedX = m + r + u(4);
-      // Tap to hold the seed bag; tap again (while holding it) to choose a different seed
-      const seedsOn = store.tool === 'seeds';
-      c.add(this.roundButton(seedX, by, r, `${CROP_DEFS[s.seed].name} seeds`, (g) => {
-        const icon = itemIcon(this, s.seed, seedX, by, r * 1.35);
-        void g;
-        return [icon];
-      }, () => {
-        if (seedsOn) this.open('seeds');
-        else {
-          store.setTool('seeds');
-          this.say('Holding the seed bag: walk over empty soil to plant');
-        }
-      }, undefined, seedsOn));
-
-      // The can sits beside the seed button, or above it when the screen is narrow
-      const canW = u(56) + u(13) * 4;
-      const roomy = seedX + r * 2 + u(18) + canW + u(80) < W - m - r * 2 - u(40);
-      const canX = roomy ? seedX + r * 2 + u(18) : m + u(8);
-      const canY = roomy ? by : by - r - u(64);
-      const canOn = store.tool === 'can';
-      const can = this.add.graphics();
-      can.fillStyle(0x000000, 0.18);
-      can.fillRoundedRect(canX - u(8), canY - u(23), canW, u(52), u(16));
-      can.fillStyle(C.cream, 0.97);
-      can.fillRoundedRect(canX - u(8), canY - u(26), canW, u(52), u(16));
-      if (canOn) {
-        can.lineStyle(u(4), C.gold, 1);
-        can.strokeRoundedRect(canX - u(8), canY - u(26), canW, u(52), u(16));
-      }
-      drawCan(can, canX + u(20), canY - u(2), u(40));
-      for (let i = 0; i < WATER_MAX; i++) {
-        const dx = canX + u(48) + (i % 4) * u(13);
-        const dy = canY - u(9) + Math.floor(i / 4) * u(17);
-        if (i < s.water) drawDrop(can, dx, dy, u(14));
-        else {
-          can.fillStyle(0xcfc6b4, 1);
-          can.fillCircle(dx, dy + u(2), u(3.5));
-        }
-      }
-      c.add(can);
-      const canCap = text(this, canX - u(8) + canW / 2, canY + u(36), canOn ? 'Holding' : 'Watering can', 12, hex(C.cream), 700);
-      canCap.setStroke(hex(0x3a2a1a), u(4));
-      c.add(canCap);
-      const canHit = this.add.zone(canX - u(8) + canW / 2, canY, canW + u(8), u(60)).setInteractive({ useHandCursor: true });
-      canHit.on('pointerup', () => {
-        unlockAudio();
-        sfx.tap();
-        if (canOn) {
-          store.setTool(null);
-          this.say('Watering can put away');
-          return;
-        }
-        store.setTool('can');
-        this.say(s.water > 0 ? 'Holding the can: walk over thirsty crops to water them' : 'The can is empty: walk to the well to fill it');
-      });
-      c.add(canHit);
-
-      // The scythe: beside the can, or above it on a narrow screen
-      const scW = u(64);
-      const scX = roomy ? canX - u(8) + canW + u(12) : m;
-      const scY = roomy ? canY : canY - u(84);
-      const scOn = store.tool === 'scythe';
-      const sc = this.add.graphics();
-      sc.fillStyle(0x000000, 0.18);
-      sc.fillRoundedRect(scX, scY - u(23), scW, u(52), u(16));
-      sc.fillStyle(C.cream, 0.97);
-      sc.fillRoundedRect(scX, scY - u(26), scW, u(52), u(16));
-      if (scOn) {
-        sc.lineStyle(u(4), C.gold, 1);
-        sc.strokeRoundedRect(scX, scY - u(26), scW, u(52), u(16));
-      }
-      drawScythe(sc, scX + scW / 2, scY, u(42));
-      c.add(sc);
-      const scCap = text(this, scX + scW / 2, scY + u(36), scOn ? 'Holding' : 'Scythe', 12, hex(C.cream), 700);
-      scCap.setStroke(hex(0x3a2a1a), u(4));
-      c.add(scCap);
-      const scHit = this.add.zone(scX + scW / 2, scY, scW + u(8), u(60)).setInteractive({ useHandCursor: true });
-      scHit.on('pointerup', () => {
-        unlockAudio();
-        sfx.tap();
-        if (scOn) {
-          store.setTool(null);
-          this.say('Scythe put away');
-          return;
-        }
-        store.setTool('scythe');
-        this.say('Holding the scythe: walk over sparkling crops to harvest them');
-      });
-      c.add(scHit);
-    }
-
-    // In the woods: big Sword and Bow buttons instead of the farm tools
+    // In the woods: big Sword and Bow buttons, bottom left (the farm's tools are picked at the tool shed)
     if (store.map === 'woods') {
       const x1 = m + r + u(4);
       const x2 = x1 + r * 2 + u(16);
@@ -598,10 +486,6 @@ export class UIScene extends Phaser.Scene {
 
   // ---------- Panels ----------
 
-  openSeeds() {
-    this.open('seeds');
-  }
-
   private close() {
     this.panel?.destroy();
     this.panel = undefined;
@@ -637,7 +521,6 @@ export class UIScene extends Phaser.Scene {
 
     const area = { x: px + u(16), y: py + u(60), w: pw - u(32), h: ph - u(72) };
     if (kind === 'store') this.fillStore(c, area);
-    if (kind === 'seeds') this.fillSeeds(c, area);
     if (kind === 'family') this.fillFamily(c, area);
     if (kind === 'settings') this.fillSettings(c, area);
     if (kind === 'updates') {
@@ -809,7 +692,7 @@ export class UIScene extends Phaser.Scene {
     c.add(text(this, mid, a.y + a.h - u(8), when, 13, hex(0x6b5a45), 600));
   }
 
-  // ---------- Beside a cat or Lord Snorbaard ----------
+  // ---------- Beside a cat, the tool shed or Lord Snorbaard ----------
 
   /** What the farmer stands by now, and its buttons. The farm scene says where it is on every frame. */
   private near: Near | null = null;
@@ -828,13 +711,12 @@ export class UIScene extends Phaser.Scene {
     if (near !== this.near) {
       this.near = near;
       this.dropNear();
-      if (this.scene.isActive()) this.buildHud(); // the hint line says who it is
     }
     if (!near || !at || !this.scene.isActive()) return;
     const sig = this.nearSig(near);
     if (this.nearParts?.sig !== sig) {
       this.dropNear();
-      const parts = near.kind === 'cat' ? this.catButtons(near.id) : this.buildBubble();
+      const parts = near.kind === 'cat' ? this.catButtons(near.id) : near.kind === 'shed' ? this.shedButtons() : this.buildBubble();
       parts.tag.setDepth(21);
       parts.box.setDepth(20);
       this.nearParts = { ...parts, sig };
@@ -873,6 +755,7 @@ export class UIScene extends Phaser.Scene {
       const wait = petWait(s, near.id, store.playerKey(), store.now());
       return `${size}|${near.id}|${store.mood(near.id)}|${wait > 0 ? mins(wait) : ''}|${TREATS.map((t) => s.store[t]).join()}`;
     }
+    if (near.kind === 'shed') return `${size}|shed|${store.tool}|${s.seed}|${s.water}`;
     const cur = currentBuild(s);
     const need = cur ? (Object.keys(PROJECTS.find((p) => p.id === cur)!.need) as ItemId[]) : [];
     return `${size}|${cur}|${s.purrs}|${need.map((id) => `${stillNeeds(s, cur!, id)}:${s.store[id]}`).join()}`;
@@ -977,6 +860,70 @@ export class UIScene extends Phaser.Scene {
       count(b.x, b.y, have);
     });
     return { tag, box, w: cols * cw, h: Math.ceil(n / cols) * ch };
+  }
+
+  /** The tool shed: a round button for each seed, the watering can and the scythe. Tap one to hold it, or tap it again to put it back. */
+  private shedButtons() {
+    const s = store.s;
+    const W = this.scale.width;
+    const box = this.add.container(0, 0);
+    const wide = W / DPR >= 500;
+    const r = u(27);
+    const cw = Math.min(u(66), (W - u(20)) / 5);
+    const ch = u(80);
+    type Thing = { name: string; on: boolean; hold: () => void; draw: (g: Phaser.GameObjects.Graphics, x: number, y: number) => void };
+    const seeds: Thing[] = SEED_ORDER.map((kind) => ({
+      name: CROP_DEFS[kind].name,
+      on: store.tool === 'seeds' && s.seed === kind,
+      hold: () => store.setSeed(kind),
+      draw: (_g, x, y) => box.add(itemIcon(this, kind, x, y, u(36))),
+    }));
+    const tools: Thing[] = [
+      {
+        name: 'Water',
+        on: store.tool === 'can',
+        hold: () => store.setTool('can'),
+        draw: (g, x, y) => {
+          drawCan(g, x, y, u(38));
+          // How much water is left
+          g.fillStyle(C.ink, 1);
+          g.fillCircle(x + u(20), y - u(20), u(10));
+          box.add(text(this, x + u(20), y - u(20), String(s.water), 12, hex(C.cream), 700));
+        },
+      },
+      { name: 'Scythe', on: store.tool === 'scythe', hold: () => store.setTool('scythe'), draw: (g, x, y) => drawScythe(g, x, y, u(38)) },
+    ];
+    // Seeds above the tools on a phone held upright, all in one row where there is room
+    const rows = wide ? [[...seeds, ...tools]] : [seeds, tools];
+    rows.forEach((row, j) =>
+      row.forEach((o, i) => {
+        const x = (i - (row.length - 1) / 2) * cw;
+        const y = j * ch + r;
+        const g = this.add.graphics();
+        g.fillStyle(0x000000, 0.18);
+        g.fillCircle(x, y + u(3), r);
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(x, y, r);
+        if (o.on) {
+          g.lineStyle(u(3.5), C.gold, 1);
+          g.strokeCircle(x, y, r);
+        }
+        box.add(g);
+        o.draw(g, x, y);
+        const t = text(this, x, y + u(40), o.on ? 'Holding' : o.name, 13, hex(C.cream), 700);
+        t.setStroke(hex(0x3a2a1a), u(4));
+        box.add(t);
+        const hit = this.add.zone(x, y, Math.min(u(62), cw), u(62)).setInteractive({ useHandCursor: true });
+        hit.on('pointerup', () => {
+          unlockAudio();
+          sfx.tap();
+          if (o.on) store.setTool(null);
+          else o.hold();
+        });
+        box.add(hit);
+      }),
+    );
+    return { tag: this.add.container(0, 0), box, w: rows[0].length * cw, h: rows.length * ch };
   }
 
   /** Lord Snorbaard's speech bubble: the build he wants now, with a tile per item to give. Its top middle is at (0, 0). */
@@ -1107,49 +1054,6 @@ export class UIScene extends Phaser.Scene {
     c.add(text(this, a.x + a.w / 2, fy, `${s.purrs} purrs · ${s.fishCaught} fish caught`, 13, hex(0x6b5a45), 600));
   }
 
-  private fillSeeds(c: Phaser.GameObjects.Container, a: { x: number; y: number; w: number; h: number }) {
-    const s = store.s;
-    const cols = a.w / DPR < 420 ? 2 : SEED_ORDER.length;
-    const rows = Math.ceil(SEED_ORDER.length / cols);
-    const cw = a.w / cols;
-    const ch = Math.min(u(160), (a.h - u(90)) / rows);
-    SEED_ORDER.forEach((kind, i) => {
-      const def = CROP_DEFS[kind];
-      const x = a.x + (i % cols) * cw;
-      const y = a.y + Math.floor(i / cols) * ch;
-      const on = s.seed === kind;
-      const bg = this.add.graphics();
-      bg.fillStyle(on ? 0xffffff : 0xf4ecd8, 1);
-      bg.fillRoundedRect(x + u(5), y + u(5), cw - u(10), ch - u(10), u(16));
-      if (on) {
-        bg.lineStyle(u(3), C.roof, 1);
-        bg.strokeRoundedRect(x + u(5), y + u(5), cw - u(10), ch - u(10), u(16));
-      }
-      c.add(bg);
-      c.add(itemIcon(this, kind, x + cw / 2, y + ch * 0.32, Math.min(u(56), ch * 0.4)));
-      c.add(text(this, x + cw / 2, y + ch * 0.62, def.name, 16, hex(C.ink), 700));
-      const mins = Math.round((def.stageSec * 2) / 60);
-      c.add(text(this, x + cw / 2, y + ch * 0.8, `${mins} min · gives ${def.yield}`, 12, hex(0x6b5a45), 600));
-      const hit = this.add.zone(x + cw / 2, y + ch / 2, cw - u(10), ch - u(10)).setInteractive({ useHandCursor: true });
-      hit.on('pointerup', () => {
-        sfx.tap();
-        store.setSeed(kind);
-        this.close();
-      });
-      c.add(hit);
-    });
-    c.add(text(this, a.x + a.w / 2, a.y + a.h - u(70), 'Seeds are free. Walk over empty soil to plant.', 13, hex(0x6b5a45), 600));
-    if (store.tool === 'seeds') {
-      c.add(
-        button(this, a.x + a.w / 2, a.y + a.h - u(28), 'Put the seed bag away', () => {
-          store.setTool(null);
-          this.close();
-          this.say('Hands empty');
-        }, { w: 240, size: 15, fill: 0xeadfc8, color: hex(C.ink) }),
-      );
-    }
-  }
-
   private newNotes() {
     const seen = feedSeen();
     const me = store.remote?.uid;
@@ -1251,10 +1155,9 @@ function titleFor(k: PanelKind) {
   if (k === 'family') return store.code ? `Family farm · ${store.code}` : 'Family';
   if (k === 'settings') return 'Settings';
   if (k === 'updates') return 'Updates';
-  return k === 'store' ? 'Family storehouse' : 'Choose seeds';
+  return 'Family storehouse';
 }
 
-/** The hint line in Die Bos, the woods. */
 /** "45 min", "2 h" or "1 h 20 min". */
 function mins(ms: number) {
   const m = Math.max(1, Math.ceil(ms / 60000));
@@ -1265,61 +1168,6 @@ function mins(ms: number) {
 
 /** Where a family member is, in the family panel. */
 const WHERE = { farm: 'on the farm now', woods: 'in Die Bos now', palace: 'at the palace now' } as const;
-
-/** Who this cat is and what it loves, while the farmer stands by it. */
-function catHint(id: CatId) {
-  const d = catDef(id)!;
-  return `${d.name} is ${d.personality} and loves ${itemName(d.fav, 2)}${d.tip ? `. ${d.tip}` : ''}`;
-}
-
-function palaceHint(s: FarmState) {
-  if (s.projects.palace?.done) return "Lord Snorbaard's palace: follow the carpet down to go home";
-  if (currentBuild(s) !== 'palace') return 'Lord Snorbaard has other builds to finish before his palace';
-  return 'Walk up to the building site to help build the palace';
-}
-
-function woodsHint(tool: string | null) {
-  if (store.health <= 2 && store.health < store.maxHealth) return 'Low on hearts: rest by the campfire in Die Kamp';
-  if (tool === 'sword') return 'Walk close to a monster: you swing by yourself';
-  if (tool === 'bow') return 'Keep a little away from monsters: you shoot by yourself';
-  return 'Tap Sword or Bow to hold a weapon';
-}
-
-/** One friendly line telling the player what they could do next. */
-function hintFor(s: FarmState) {
-  const plots = Object.values(s.plots);
-  const now = store.now();
-  const cats = store.cats();
-  const sulky = cats.find((id) => store.mood(id) === 0);
-  if (sulky) return `${catDef(sulky)!.name} is sulky: find ${catDef(sulky)!.name} to cheer it up`;
-  if (cats.some((id) => giftReady(s, id, now))) return 'A happy cat left a gift: walk to the parcel';
-  if (plots.some((p) => p.crop && p.stage === 2))
-    return store.tool === 'scythe' ? 'Walk over the sparkling crops to harvest them' : 'Crops are ripe: hold the scythe and walk over them';
-  const hasTreat = TREATS.some((t) => s.store[t] > 0);
-  const sad = cats.find((id) => store.mood(id) < HAPPY);
-  if (sad && hasTreat) return `Give ${catDef(sad)!.name} a treat: walk up to ${catDef(sad)!.name}`;
-  if (sad && RECIPES.some((r) => store.canCook(r))) return 'Bake a cat treat in the farmhouse kitchen';
-  const thirsty = plots.some((p) => p.crop && p.stage < 2 && p.wateredAt == null);
-  if (thirsty && s.water === 0) return 'Your can is empty: walk to the well to fill it';
-  if (thirsty && store.tool !== 'can') return 'Crops need water: tap the watering can';
-  if (thirsty) return 'Walk over the crops with a drop to water them';
-  if (plots.some((p) => !p.crop) && plots.filter((p) => p.crop).length < 6)
-    return store.tool === 'seeds' ? 'Walk over empty soil to plant seeds' : 'Tap the seed bag to hold it, then walk over empty soil';
-  if (canGiveAny(s)) return 'Lord Snorbaard can use what is in the storehouse: walk up to him';
-  const cur = currentBuild(s);
-  const def = cur && PROJECTS.find((p) => p.id === cur);
-  const miss = def && (Object.keys(def.need) as ItemId[]).find((id) => stillNeeds(s, def.id, id) > 0 && s.store[id] <= 0);
-  if (miss && Math.floor(Date.now() / 20000) % 2 === 0) return `For Lord Snorbaard: ${whereFrom(miss)}`;
-  const tips = ['Crops are growing. Try fishing at the pond!', 'Bake cat treats in the kitchen', 'Pet the cats: walk up to a cat', 'Ring the bell for Crop Swap', 'Feed the chickens corn, then hunt for eggs in the pen'];
-  return tips[Math.floor(Date.now() / 20000) % tips.length];
-}
-
-/** Can anything in the storehouse go to the build Lord Snorbaard wants now? */
-function canGiveAny(s: FarmState) {
-  const cur = currentBuild(s);
-  const def = cur && PROJECTS.find((p) => p.id === cur);
-  return !!def && Object.keys(def.need).some((id) => stillNeeds(s, def.id, id as ItemId) > 0 && s.store[id as ItemId] > 0);
-}
 
 /** Where to find an item the storehouse has none of. */
 function whereFrom(id: ItemId) {
