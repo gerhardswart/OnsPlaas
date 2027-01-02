@@ -3,12 +3,13 @@ import { C, hex } from '../art/palette';
 import { button, text, u } from '../ui';
 import { Baked, freeze, resFor } from '../art/bake';
 import { CRITTERS, Critter, drawCritter, SCARVES } from '../art/characters';
-import { drawHorse, drawShoe, GALLOP, HORSE_BOX, HorsePose, SEAT } from '../art/horse';
+import { drawHorse, drawHorseUp, drawShoe, GALLOP, HORSE_BOX, HORSE_UP_BOX, HorsePose, SEAT, SEAT_UP } from '../art/horse';
 import {
   ARCH_BOX, CLOUD_BOX, drawArch, drawCloud, drawFlag, drawHills, drawLane, drawPrint, drawScenery, drawThing, FLAG_BOX, HILLS, LANE, LOOKS, PRINT_BOX, SCENERY, SCENERY_ALPHA, thingBox, thingKey,
 } from '../art/ride';
+import { ARCH_UP_BOX, drawArchUp, drawPrintUp, drawStretch, drawThingUp, landColor, PRINT_UP_BOX, SLANT, STRETCH, upBox, upKey } from '../art/rideUp';
 import { itemIcon } from '../art/icons';
-import { BEAT, Course, COURSES, HorseId, HORSES, horseName, PACE, RideEvent, Runner, Thing } from '../game/ride';
+import { BEAT, Course, COURSES, WAGON_H, HorseId, HORSES, horseName, PACE, RideEvent, Runner, Thing } from '../game/ride';
 import { RIDE_GIFT } from '../game/state';
 import { ItemId } from '../game/items';
 import { store } from '../game/store';
@@ -33,17 +34,20 @@ class Rider {
   private horse: Baked;
   private res: number;
 
-  constructor(scene: Phaser.Scene, private id: HorseId, critter: Critter, private scarf: number, scale: number) {
+  constructor(scene: Phaser.Scene, private id: HorseId, critter: Critter, private scarf: number, scale: number, private up: boolean) {
     this.res = resFor(scale);
     const box = { x: -12, y: -12, w: 120, h: 120 };
-    const who = new Baked(scene, SEAT.x, SEAT.y).show(`rider:${critter.kind}:${critter.body}:${scarf}`, box, this.res, (g) => drawCritter(g, critter, scarf, 'side', 0));
-    who.setArtScale(SEAT.scale);
+    const seat = up ? SEAT_UP : SEAT;
+    const dir = up ? 'up' : 'side';
+    const who = new Baked(scene, seat.x, seat.y).show(`rider:${dir}:${critter.kind}:${critter.body}:${scarf}`, box, this.res, (g) => drawCritter(g, critter, scarf, dir, 0));
+    who.setArtScale(seat.scale);
     this.horse = new Baked(scene);
-    this.c = scene.add.container(0, 0, [who, this.horse]).setScale(scale);
+    this.c = scene.add.container(0, 0, up ? [this.horse, who] : [who, this.horse]).setScale(scale);
     this.pose('stand');
   }
 
   pose(p: HorsePose) {
+    if (this.up) return void this.horse.show(`horse:up:${this.id}:${p}:${this.scarf}`, HORSE_UP_BOX, this.res, (g) => drawHorseUp(g, this.id, p, this.scarf));
     this.horse.show(`horse:${this.id}:${p}:${this.scarf}`, HORSE_BOX, this.res, (g) => drawHorse(g, this.id, p, this.scarf));
   }
 
@@ -59,6 +63,8 @@ interface Buddy {
   label: Phaser.GameObjects.Text;
   beat: number;
   y: number;
+  /** Upright: left (-1) or right (1) of the middle. */
+  side: number;
   to: [number, number];
 }
 
@@ -70,6 +76,8 @@ interface Shown {
   /** How far it reaches to each side. */
   half: number;
   thing?: Thing;
+  /** Upright: how far beside the middle of the path. */
+  side: number;
   /** Knocked over: seconds since. */
   fell?: number;
 }
@@ -94,6 +102,9 @@ const DEPTH = { sky: 0, cloud: 1, hills: 2, scenery: 3, lane: 4, things: 6, budd
  * knocks the thing over and the ride goes on; otherwise the horse goes back to the last flag. Nobody can lose.
  * The running and jumping is in game/ride.ts; this scene shows it, plays the tune and brings home the gift.
  *
+ * On an upright screen the horse runs up the screen, so the long side shows the way ahead; on a wide one it runs to the
+ * right. The course and the jumping are the same.
+ *
  * Together everyone rides on their own screen and sees the other horses, see-through, so nobody is in the way.
  */
 export class RideScene extends Phaser.Scene {
@@ -112,6 +123,9 @@ export class RideScene extends Phaser.Scene {
   private floor = 0;
   private lead = 130;
   private cam = 0;
+  /** An upright screen: the horse runs up it. Otherwise it runs to the right. */
+  private up = false;
+  private shadow: Baked | null = null;
   private layers: Layer[] = [];
   private shown: Shown[] = [];
   private shoeImgs: Baked[] = [];
@@ -225,6 +239,7 @@ export class RideScene extends Phaser.Scene {
     this.layout();
     this.hint(this.course.name, 26, -0.3);
     this.hint('Tap to jump. Hold to jump far.', 19, 0);
+    this.hint('Stay down under the leaves!', 19, 0.25);
   }
 
   private press() {
@@ -242,20 +257,74 @@ export class RideScene extends Phaser.Scene {
   private layout() {
     const W = this.scale.width;
     const H = this.scale.height;
-    const tall = H > W;
-    this.z = Math.min(W / (tall ? 560 : 900), H / 430);
-    this.lead = tall ? 130 : Math.min(230, (W / this.z) * 0.24);
-    this.floor = tall ? H * 0.64 : H - Math.min(H * 0.2, 90 * this.z);
+    const up = (this.up = H > W);
+    this.z = up ? Math.min(W / 340, H / 640) : Math.min(W / 900, H / 430);
+    this.lead = up ? (H * 0.14) / (SLANT * this.z) : Math.min(230, (W / this.z) * 0.24);
+    this.floor = up ? H : H - Math.min(H * 0.2, 90 * this.z);
     this.view.forEach((o) => o.destroy());
     this.view = [];
     this.buddies.forEach((b) => (b.r.c.destroy(), b.label.destroy()));
     this.buddies.clear();
     const keep = <O extends Phaser.GameObjects.GameObject>(o: O) => (this.view.push(o), o);
-    const { z, floor } = this;
+    const { z } = this;
     const id = this.course.id;
     const res = resFor(z);
-    const look = LOOKS[id];
+    this.shadow = null;
+    this.layers = [];
+    this.clouds = [];
+    if (up) this.landUp(res, keep);
+    else this.landWide(res, keep);
 
+    // What stands along the lane
+    this.shown = [];
+    const put = (key: string, box: { x: number; y: number; w: number; h: number }, draw: (g: Phaser.GameObjects.Graphics) => void, x: number, y = 0, depth = DEPTH.things, thing?: Thing, side = 0) => {
+      const img = keep(new Baked(this)).show(key, box, res, draw).setArtScale(z).setDepth(depth);
+      this.shown.push({ img, x, y, half: up ? box.h * 1.5 + y : box.w, thing, side, fell: thing && this.run.knocked.has(thing) && thing.kind !== 'water' && thing.kind !== 'wagon' ? 9 : undefined });
+      return img;
+    };
+    for (const t of this.course.things) {
+      const lift = t.kind === 'branch' ? 0 : t.base;
+      const mid = (t.x0 + t.x1) / 2;
+      if (up) put(upKey(t, id), upBox(t), (g) => drawThingUp(g, t, id), mid, lift, DEPTH.things, t);
+      else put(thingKey(t, id), thingBox(t), (g) => drawThing(g, t, id), mid, lift, lift ? DEPTH.things + 0.5 : DEPTH.things, t);
+    }
+    if (this.diff === 'easy') {
+      for (const t of this.course.things) {
+        if (t.tap == null) continue;
+        // Jumping off a wagon starts on top of it
+        const on = this.groundAt(t.tap * BEAT);
+        if (up) put(`ride:print:up:${t.hold}`, PRINT_UP_BOX, (g) => drawPrintUp(g, t.hold), t.tap * BEAT, on, DEPTH.things + 0.6);
+        else put(`ride:print:${t.hold}`, PRINT_BOX, (g) => drawPrint(g, t.hold), t.tap * BEAT, on ? on - 16 : -26, DEPTH.things + 0.6);
+      }
+    }
+    this.flagImgs.clear();
+    for (const f of this.run.flags) this.flagImgs.set(f, put(`ride:flag:${this.run.flag >= f}`, FLAG_BOX, (g) => drawFlag(g, this.run.flag >= f), f * BEAT, 0, DEPTH.things, undefined, up ? 112 : 0));
+    if (up) put('ride:arch:up', ARCH_UP_BOX, drawArchUp, this.course.end * BEAT);
+    else put('ride:arch', ARCH_BOX, drawArch, this.course.end * BEAT);
+    this.shoeImgs = this.course.shoes.map((s, i) => {
+      const img = put('ride:shoe', { x: -30, y: -30, w: 60, h: 60 }, (g) => drawShoe(g, 0, 0, 18), s.x, s.y, DEPTH.things + 1);
+      if (this.run.shoes & (1 << i)) img.setAlpha(0);
+      return img;
+    });
+
+    const me = loadLook();
+    this.rider = new Rider(this, this.horse, CRITTERS[me.critter], SCARVES[me.scarf], z, up);
+    keep(this.rider.c.setDepth(DEPTH.rider));
+    this.hud(keep);
+    if (this.live) this.meet();
+    this.place(0);
+    if (this.phase === 'pause') this.pauseCard();
+    else if (this.phase === 'home') this.waiting();
+    else if (this.phase === 'result') this.result();
+  }
+
+  /** The view from the side: sky, hills, trees and the lane. */
+  private landWide(res: number, keep: <O extends Phaser.GameObjects.GameObject>(o: O) => O) {
+    const W = this.scale.width;
+    const H = this.scale.height;
+    const { z, floor } = this;
+    const id = this.course.id;
+    const look = LOOKS[id];
     const sky = this.add.graphics();
     sky.fillStyle(look.sky, 1);
     sky.fillRect(0, 0, W, floor);
@@ -286,36 +355,26 @@ export class RideScene extends Phaser.Scene {
       const img = keep(new Baked(this, 0, floor * [0.3, 0.42, 0.26][i]).show('ride:cloud', CLOUD_BOX, res, drawCloud)).setArtScale(z * [1.1, 0.8, 0.95][i]);
       return { img: img.setDepth(DEPTH.cloud).setAlpha(0.85), x };
     });
+  }
 
-    // What stands along the lane
-    this.shown = [];
-    const put = (key: string, box: { x: number; y: number; w: number; h: number }, draw: (g: Phaser.GameObjects.Graphics) => void, x: number, y = 0, depth = DEPTH.things, thing?: Thing) => {
-      const img = keep(new Baked(this)).show(key, box, res, draw).setArtScale(z).setDepth(depth);
-      this.shown.push({ img, x, y, half: box.w, thing, fell: thing && this.run.knocked.has(thing) && thing.kind !== 'water' && thing.kind !== 'wagon' ? 9 : undefined });
-      return img;
-    };
-    for (const t of this.course.things) put(thingKey(t, id), thingBox(t), (g) => drawThing(g, t, id), (t.x0 + t.x1) / 2, t.base, t.base ? DEPTH.things + 0.5 : DEPTH.things, t);
-    if (this.diff === 'easy') {
-      for (const t of this.course.things) if (t.tap != null) put(`ride:print:${t.hold}`, PRINT_BOX, (g) => drawPrint(g, t.hold), t.tap * BEAT, t.base ? t.base - 16 : -26, DEPTH.things + 0.6);
+  /** Upright: the path and the land beside it, going down the screen. */
+  private landUp(res: number, keep: <O extends Phaser.GameObjects.GameObject>(o: O) => O) {
+    const W = this.scale.width;
+    const H = this.scale.height;
+    const { z } = this;
+    const id = this.course.id;
+    const g = this.add.graphics();
+    g.fillStyle(landColor(id), 1);
+    g.fillRect(0, 0, W, H);
+    keep(freeze(g, { x: 0, y: 0, w: W, h: H }).setDepth(DEPTH.sky));
+    const px = Math.round(STRETCH.box.h * z);
+    const imgs: Baked[] = [];
+    for (let i = 0; i < Math.ceil(H / px) + 1; i++) {
+      imgs.push(keep(new Baked(this, W / 2, 0).show(`ride:stretch:${id}`, STRETCH.box, res, (q) => drawStretch(q, id))).setDepth(DEPTH.lane));
+      imgs[i].setArtScale(z, px / STRETCH.box.h);
     }
-    this.flagImgs.clear();
-    for (const f of this.run.flags) this.flagImgs.set(f, put(`ride:flag:${this.run.flag >= f}`, FLAG_BOX, (g) => drawFlag(g, this.run.flag >= f), f * BEAT));
-    put('ride:arch', ARCH_BOX, drawArch, this.course.end * BEAT);
-    this.shoeImgs = this.course.shoes.map((s, i) => {
-      const img = put('ride:shoe', { x: -30, y: -30, w: 60, h: 60 }, (g) => drawShoe(g, 0, 0, 18), s.x, s.y, DEPTH.things + 1);
-      if (this.run.shoes & (1 << i)) img.setAlpha(0);
-      return img;
-    });
-
-    const me = loadLook();
-    this.rider = new Rider(this, this.horse, CRITTERS[me.critter], SCARVES[me.scarf], z);
-    keep(this.rider.c.setDepth(DEPTH.rider));
-    this.hud(keep);
-    if (this.live) this.meet();
-    this.place(0);
-    if (this.phase === 'pause') this.pauseCard();
-    else if (this.phase === 'home') this.waiting();
-    else if (this.phase === 'result') this.result();
+    this.layers = [{ imgs, w: STRETCH.w, px, slow: 1 }];
+    this.shadow = keep(new Baked(this)).show('ride:shadow', { x: -36, y: -12, w: 72, h: 24 }, res, (q) => q.fillStyle(C.shadow, 0.22).fillEllipse(0, 0, 66, 19)).setArtScale(z).setDepth(DEPTH.rider - 0.5);
   }
 
   private hud(keep: <O extends Phaser.GameObjects.GameObject>(o: O) => O) {
@@ -351,12 +410,14 @@ export class RideScene extends Phaser.Scene {
   /** Put everything where it is now. */
   private place(dt: number) {
     const W = this.scale.width;
-    const { z, floor, cam } = this;
+    const H = this.scale.height;
+    const { z, cam, up } = this;
     const sx = (x: number) => (x - cam) * z;
+    const shownAt = (x: number, far: number) => (up ? x > -far * z && x < (H / z + far) * z : x > -far * z && x < W + far * z);
     for (const l of this.layers) {
       const off = (((cam * l.slow) % l.w) + l.w) % l.w;
       const x0 = Math.round((-off * l.px) / l.w);
-      l.imgs.forEach((m, i) => m.setX(x0 + i * l.px));
+      l.imgs.forEach((m, i) => (up ? m.setY(H - x0 - i * l.px) : m.setX(x0 + i * l.px)));
     }
     for (const c of this.clouds) {
       const span = W + 160 * z;
@@ -364,27 +425,33 @@ export class RideScene extends Phaser.Scene {
     }
     const time = this.time.now;
     for (const s of this.shown) {
-      const x = sx(s.x);
-      const seen = x > -s.half * z && x < W + s.half * z;
+      const seen = shownAt(sx(s.x) * (up ? SLANT : 1), s.half);
       s.img.setVisible(seen);
       if (!seen) continue;
-      s.img.setPosition(x, floor - s.y * z);
+      const p = this.at(s.x, s.y);
+      s.img.setPosition(p.x + s.side * z, p.y);
+      if (up) s.img.setDepth(this.depthUp(s));
       if (s.fell != null) {
         // Knocked over: it tips and slides off the lane
         s.fell += dt;
         const k = Math.min(1, s.fell / 0.5);
-        s.img.setAngle(k * 80).setAlpha(1 - k * 0.5);
-        s.img.x += k * 60 * z;
+        if (up) s.img.setAngle(k * 9).setAlpha(1 - k * 0.65);
+        else s.img.setAngle(k * 80).setAlpha(1 - k * 0.5);
+        s.img.x += k * (up ? 30 : 60) * z;
       }
     }
     this.shoeImgs.forEach((m, i) => (m.y += Math.sin(time / 260 + i) * 5 * z));
     const r = this.run;
     const c = this.rider?.c;
     if (c && this.phase !== 'bump') {
-      c.setPosition(sx(r.x), floor - r.y * z);
+      const p = this.at(r.x, r.y);
+      c.setPosition(p.x, p.y);
       if (this.phase === 'ride' || this.phase === 'home') this.rider!.show(r.beat, !r.grounded);
-      c.setAngle(r.grounded ? 0 : Phaser.Math.Clamp(-r.vy / 22, -11, 9));
+      if (up) c.setScale(z * (1 + r.y / 1100));
+      else c.setAngle(r.grounded ? 0 : Phaser.Math.Clamp(-r.vy / 22, -11, 9));
     }
+    const on = this.at(r.x, this.groundAt(r.x));
+    this.shadow?.setPosition(on.x, on.y).setArtScale(z * (1 - Math.min(0.4, r.y / 500)));
     const b = this.barBox;
     this.bar?.clear();
     this.bar?.fillStyle(0x3f9a4a, 1);
@@ -394,15 +461,37 @@ export class RideScene extends Phaser.Scene {
       this.bar?.fillRect(b.x + u(3) + ((b.w - u(6)) * f) / this.course.end - u(1.5), b.y + u(3), u(3), b.h - u(6));
     }
     for (const q of this.buddies.values()) {
-      const x = sx(q.beat * BEAT);
-      const seen = x > -120 * z && x < W + 120 * z;
+      const seen = shownAt(sx(q.beat * BEAT) * (up ? SLANT : 1), 120 + (up ? 150 : 0));
       q.r.c.setVisible(seen);
       q.label.setVisible(seen);
       if (!seen) continue;
       q.r.show(q.beat, q.y > 2 && q.y !== 66);
-      q.r.c.setPosition(x, floor - q.y * z);
-      q.label.setPosition(x, floor - (q.y + 138) * z);
+      const p = this.at(q.beat * BEAT, q.y);
+      // Upright the others ride beside you, so they don't hide the way ahead
+      const x = p.x + (up ? q.side * 62 * z : 0);
+      q.r.c.setPosition(x, p.y);
+      q.label.setPosition(x, p.y - (up ? 176 : 138) * z);
     }
+  }
+
+  /** Where a spot on the course is on the screen: how far along, and how high above the ground. */
+  private at(x: number, y: number) {
+    const far = (x - this.cam) * this.z;
+    return this.up ? { x: this.scale.width / 2, y: this.floor - far * SLANT - y * this.z } : { x: far, y: this.floor - y * this.z };
+  }
+
+  /** How high the ground is: on top of a wagon, or 0. */
+  private groundAt(x: number) {
+    return this.course.things.some((t) => t.kind === 'wagon' && x > t.x0 - 16 && x < t.x1 + 16) ? WAGON_H : 0;
+  }
+
+  /** Upright: what is nearer goes in front, and what the horse has passed is in front of the horse. */
+  private depthUp(s: Shown) {
+    const t = s.thing;
+    const wagon = t?.base && t.kind !== 'branch' ? this.course.things.find((w) => w.kind === 'wagon' && s.x > w.x0 && s.x < w.x1) : t?.kind === 'wagon' ? t : undefined;
+    const x = wagon ? wagon.x0 - (t === wagon ? 0 : 1) : s.x;
+    const passed = this.run.x > (t?.kind === 'wagon' ? t.x1 + 20 : s.x + 10) && t?.kind !== 'water';
+    return (passed ? DEPTH.rider + 1 : DEPTH.things) + (1 - x / (this.course.end * BEAT + 500)) * (t?.kind === 'water' ? 0 : 1.9);
   }
 
   /** A few words that float over the lane and fade. */
@@ -431,7 +520,7 @@ export class RideScene extends Phaser.Scene {
         return sfx.hop();
       case 'land':
         sfx.clop();
-        return this.dust(c.x, this.floor - this.run.y * this.z, 0xe9dcc0, 4, 26);
+        return this.dust(c.x, c.y, 0xe9dcc0, 4, 26);
       case 'bounce':
         return sfx.boing();
       case 'shoe': {
@@ -449,7 +538,7 @@ export class RideScene extends Phaser.Scene {
         const t = this.course.things[i];
         if (t.kind === 'water') {
           sfx.splash();
-          return this.dust(c.x, this.floor, C.waterLight, 12, 70);
+          return this.dust(c.x, this.at(this.run.x, 0).y, C.waterLight, 12, 70);
         }
         if (t.kind === 'wagon') return sfx.clop();
         sfx.thud();
@@ -459,7 +548,7 @@ export class RideScene extends Phaser.Scene {
       }
       case 'splash':
         sfx.splash();
-        this.dust(c.x, this.floor, C.waterLight, 14, 80);
+        this.dust(c.x, this.at(this.run.x, 0).y, C.waterLight, 14, 80);
         return this.bump();
       case 'bump':
         sfx.oof();
@@ -477,7 +566,7 @@ export class RideScene extends Phaser.Scene {
     this.song?.stop();
     this.rider!.pose('stand');
     const c = this.rider!.c;
-    this.tweens.add({ targets: c, angle: -10, x: c.x - 26 * this.z, duration: 130, yoyo: true });
+    this.tweens.add({ targets: c, angle: -10, ...(this.up ? { y: c.y + 20 * this.z } : { x: c.x - 26 * this.z }), duration: 130, yoyo: true });
     const t = text(this, c.x, c.y - 140 * this.z, 'Oops!', 22, hex(C.cream), 700).setDepth(DEPTH.hud);
     t.setStroke(hex(0x3a2a1a), u(5));
     this.tweens.add({ targets: t, y: t.y - u(18), alpha: 0, delay: 350, duration: 300, onComplete: () => t.destroy() });
@@ -487,7 +576,7 @@ export class RideScene extends Phaser.Scene {
     const dt = Math.min(ms / 1000, 0.1);
     const r = this.run;
     const beats = (dt * this.course.bpm * this.pace) / 60;
-    if (this.phase === 'ride' || this.phase === 'home' || (this.phase === 'result' && r.x < this.cam + this.scale.width / this.z + 120)) {
+    if (this.phase === 'ride' || this.phase === 'home' || (this.phase === 'result' && r.x < this.cam + (this.up ? this.scale.height / SLANT : this.scale.width) / this.z + 120)) {
       r.run(beats);
       // Past the finish the horse runs on out of view
       if (this.phase === 'ride') {
@@ -674,11 +763,11 @@ export class RideScene extends Phaser.Scene {
       const to = l.pos?.[uid] ?? [0, 0];
       let b = this.buddies.get(uid);
       if (!b) {
-        const r = new Rider(this, this.horseOf(l, uid), CRITTERS[p.critter] ?? CRITTERS[0], SCARVES[p.scarf] ?? SCARVES[0], this.z * 0.95);
+        const r = new Rider(this, this.horseOf(l, uid), CRITTERS[p.critter] ?? CRITTERS[0], SCARVES[p.scarf] ?? SCARVES[0], this.z * 0.95, this.up);
         r.c.setDepth(DEPTH.buddy).setAlpha(0.5);
         const label = text(this, 0, 0, p.name, 14, hex(C.cream), 700).setDepth(DEPTH.buddy);
         label.setStroke(hex(0x3a2a1a), u(4));
-        b = { r, label, beat: to[0] / 100, y: to[1], to: [to[0] / 100, to[1]] };
+        b = { r, label, beat: to[0] / 100, y: to[1], side: this.buddies.size % 2 ? -1 : 1, to: [to[0] / 100, to[1]] };
         this.buddies.set(uid, b);
       }
       b.to = [to[0] / 100, to[1]];

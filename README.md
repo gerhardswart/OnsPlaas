@@ -11,9 +11,11 @@ teamwork over competition. All characters, art and the world are original.
 
 **New: horses and Horse Jumps.** Karamel, Sneeu and Storm live in their own pen, left of the animal pen. Tap the pen or its
 trough to feed one 3 carrots: the whole family can then ride that horse for 1 hour, as often as they like. In Horse Jumps the
-horse runs by itself to the beat of the music. Tap to jump over fences and bales, hold to jump far over water, ride across the
-hay wagon and bounce on mushrooms. Three courses (Farm lane, Forest trail, Palace road), about a minute each, open one
-after another, each with its own tune and 3 golden horseshoes to find. Nobody can lose: on Easy things fall over and hoof prints
+horse runs by itself to the beat of the music. On an upright phone it runs up the screen and is seen from behind; on a
+wide screen it runs to the right. Tap to jump over fences and bales, hold to jump far over water, ride across the hay wagons,
+bounce on mushrooms, and stay down under the leaves. The courses are hard on purpose: quick rows of jumps, wagon after wagon,
+wide rivers. Three courses (Farm lane, Forest trail, Palace road), a bit more than a minute each, open one after
+another, each with its own tune and 3 golden horseshoes to find. Nobody can lose: on Easy things fall over and hoof prints
 show where to tap, on Normal the horse goes back to the last flag, and on Tricky it runs faster with fewer flags. The first finish
 after each meal brings 1 shiny pebble and 2 baskets of berries. **Play together** puts everyone on the same course with see-through
 horses and no winner, and the gift is doubled when everybody reaches the finish.

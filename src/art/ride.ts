@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { C } from './palette';
 import { drawTree } from './world';
 import { drawPalace } from './catBuilds';
+import { leaves } from './rideUp';
 import type { CourseId, Thing } from '../game/ride';
 
 /** Everything along the way in Horse Jumps. Things stand with the middle of their bottom at (0, 0). */
@@ -85,11 +86,11 @@ export function drawCloud(g: G) {
 }
 
 /** The space one thing takes up, with room for its edges. */
-export const thingBox = (t: Thing) => ({ x: -(t.x1 - t.x0) / 2 - 20, y: -t.h - 30, w: t.x1 - t.x0 + 40, h: t.h + 72 });
+export const thingBox = (t: Thing) => t.kind === 'branch' ? { x: -60, y: -t.base - 60, w: 120, h: t.base + 70 } : ({ x: -(t.x1 - t.x0) / 2 - 20, y: -t.h - 30, w: t.x1 - t.x0 + 40, h: t.h + 72 });
 export const thingKey = (t: Thing, id: CourseId) => `ride:${t.kind}:${Math.round(t.x1 - t.x0)}:${id}`;
 
 /** What stands low: a bale of hay, a log or a clipped hedge. */
-function low(g: G, id: CourseId, x: number) {
+export function low(g: G, id: CourseId, x: number) {
   if (id === 'farm') {
     g.fillStyle(C.strawLine, 1);
     g.fillRoundedRect(x - 28, -40, 56, 40, 8);
@@ -137,6 +138,21 @@ export function drawThing(g: G, t: Thing, id: CourseId) {
           g.fillRect(-21 + i * 10.5, -46 + r * 15, 10.5, 8);
         }
       }
+      break;
+    case 'tall':
+      g.fillStyle(C.wood, 1);
+      for (const x of [-15, 9]) g.fillRoundedRect(x, -66, 6, 66, 3);
+      for (let r = 0; r < 4; r++) {
+        for (let i = 0; i < 4; i++) {
+          g.fillStyle((i + r) % 2 ? C.white : 0x8a5bb0, 1);
+          g.fillRect(-20 + i * 10, -58 + r * 15, 10, 8);
+        }
+      }
+      break;
+    case 'branch':
+      g.fillStyle(C.trunk, 1);
+      g.fillRoundedRect(-5, -t.base - 24, 10, t.base + 24, 4);
+      leaves(g, [-32, -10, 12, 34], -t.base - 16);
       break;
     case 'bale':
       low(g, id, 0);
