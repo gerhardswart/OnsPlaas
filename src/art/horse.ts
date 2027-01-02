@@ -122,6 +122,62 @@ export function drawHorse(g: G, id: HorseId, pose: HorsePose, saddle?: number) {
   g.lineBetween(hx + 12, hy - 11, hx + 13, hy + 16);
 }
 
+/** Around the horse seen from behind, and where its farmer sits on it. */
+export const HORSE_UP_BOX = { x: -52, y: -186, w: 104, h: 198 };
+export const SEAT_UP = { x: -41, y: -143, scale: 0.85 };
+
+/** The same horse seen from behind, running up the screen, with its back feet at (0, 0). */
+export function drawHorseUp(g: G, id: HorseId, pose: HorsePose, saddle: number) {
+  const c = COATS[id];
+  const a = typeof pose === 'number' ? (pose / GALLOP) * Math.PI * 2 : 0;
+  const run = typeof pose === 'number';
+  const air = pose === 'jump';
+  const bob = run ? Math.sin(a) * 3 : 0;
+  const hoof = (x: number, y: number) => {
+    g.fillStyle(0x4a3a30, 1);
+    g.fillRoundedRect(x - 7, y - 7, 14, 8, 3);
+  };
+  // Front legs, further on, then the back legs
+  for (const s of [-1, 1]) {
+    const y = air ? -60 : -24 + (run ? Math.sin(a + Math.PI + s * 0.4) * 11 : 0);
+    limb(g, [[s * 15, -66], [s * (air ? 22 : 16), y - 6]], 11, c.dark);
+    hoof(s * (air ? 22 : 16), y);
+  }
+  for (const s of [-1, 1]) {
+    const y = air ? 8 : run ? Math.min(0, Math.sin(a + s * 0.4) * 13 - 4) : 0;
+    const x = s * (air ? 15 : 19);
+    limb(g, [[s * 17, -42], [x, y - 18]], 14, c.dark);
+    limb(g, [[x, y - 18], [x, y - 8]], 13, c.sock);
+    hoof(x, y);
+  }
+  const at = (y: number) => y + bob;
+  // Neck and head, looking ahead
+  g.fillStyle(c.dark, 1);
+  g.fillTriangle(-19, at(-156), -4, at(-164), -15, at(-183));
+  g.fillTriangle(19, at(-156), 4, at(-164), 15, at(-183));
+  g.fillRoundedRect(-19, at(-168), 38, 94, 17);
+  g.fillStyle(c.body, 1);
+  g.fillRoundedRect(-15, at(-168), 30, 40, 14);
+  g.fillStyle(c.mane, 1);
+  for (let i = 0; i < 7; i++) g.fillCircle(i < 2 ? 0 : -14, at(-166 + i * 12), 8);
+  // Back and rump
+  g.fillStyle(c.body, 1);
+  g.fillRoundedRect(-29, at(-98), 58, 72, 27);
+  g.fillStyle(c.dark, 0.35);
+  g.fillEllipse(0, at(-34), 44, 14);
+  g.fillStyle(saddle, 1);
+  g.fillRoundedRect(-32, at(-88), 64, 32, 9);
+  g.fillStyle(C.gold, 1);
+  g.fillRect(-32, at(-62), 64, 4);
+  // A shade around the farmer, so a white rabbit shows on a white horse
+  g.fillStyle(C.shadow, 0.2);
+  g.fillRoundedRect(-19, -142, 38, 54, 12);
+  // Tail
+  const w = run ? Math.sin(a) * 7 : 0;
+  const tail = air ? [[0, -50], [5, -36], [10, -20], [8, -4]] : [[0, -50], [w * 0.4, -38], [w * 0.8, -25], [w, -12]];
+  tail.forEach((q, i) => limb(g, i ? [tail[i - 1], q].map(([x, y]) => [x, at(y)]) : [[q[0], at(q[1])]], 15 - i * 2, c.mane));
+}
+
 /** A golden horseshoe, or the grey place for one that is not found yet. */
 export function drawShoe(g: G, x: number, y: number, r: number, got = true) {
   const arc = (w: number, col: number, dy = 0) => {
