@@ -111,9 +111,9 @@ export function drawGround(g: G, ground: Ground[][]) {
   void RIVER_X;
 }
 
-/** Fence around the back and sides of the animal pen, with a closed gate at the top right. */
-export function drawPenFence(g: G) {
-  const x0 = PEN.x * T, y0 = PEN.y * T, x1 = (PEN.x + PEN.w) * T, y1 = (PEN.y + PEN.h) * T;
+/** Fence around the back and sides of the animal pen (or the horse pen), with a closed gate at the top right. */
+export function drawPenFence(g: G, p = PEN) {
+  const x0 = p.x * T, y0 = p.y * T, x1 = (p.x + p.w) * T, y1 = (p.y + p.h) * T;
   g.fillStyle(C.woodDark, 1);
   const rail = (ax: number, ay: number, bx: number, by: number) => {
     if (ay === by) {
@@ -148,8 +148,8 @@ export function drawPenFence(g: G) {
 }
 
 /** The front of the pen's fence, apart from the rest so it is drawn in front of the animals. */
-export function drawPenFront(g: G) {
-  const x0 = PEN.x * T, x1 = (PEN.x + PEN.w) * T, y1 = (PEN.y + PEN.h) * T;
+export function drawPenFront(g: G, p = PEN) {
+  const x0 = p.x * T, x1 = (p.x + p.w) * T, y1 = (p.y + p.h) * T;
   g.fillStyle(C.woodDark, 1);
   g.fillRect(x0, y1 - 8, x1 - x0, 3);
   g.fillRect(x0, y1 - 16, x1 - x0, 3);

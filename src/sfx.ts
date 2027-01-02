@@ -20,6 +20,9 @@ export function unlockAudio() {
   }
 }
 
+/** The sound clock, for a tune that has to keep in step with a game. Null before the first tap. */
+export const audioContext = () => ctx;
+
 function tone(freq: number, dur = 0.1, type: OscillatorType = 'sine', vol = 0.08, delay = 0, slideTo?: number) {
   if (!ctx || !allowed()) return;
   const t = ctx.currentTime + delay;
@@ -224,6 +227,12 @@ export const sfx = {
   wish: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.07, i * 0.1)),
   away: () => tone(400, 0.3, 'sine', 0.05, 0, 200),
   pop: () => tone(520, 0.08, 'sine', 0.05, 0, 780),
+  // ---------- Horse Jumps ----------
+  /** Up it goes, and hooves back on the ground. */
+  hop: () => tone(300, 0.14, 'sine', 0.045, 0, 620),
+  clop: () => { puff(900, 0.05, 0.05); tone(180, 0.06, 'triangle', 0.04, 0, 110); },
+  /** A horse is pleased with its carrots. */
+  neigh: () => { tone(780, 0.16, 'triangle', 0.045, 0, 1150); tone(1100, 0.12, 'triangle', 0.045, 0.15, 850); tone(900, 0.26, 'triangle', 0.04, 0.26, 420); },
   // ---------- The kitchen ----------
   /** A slice through the air, a little higher with every piece in the bowl. */
   slice: (n: number) => { puff(3200, 0.09, 0.07); tone(420 + Math.min(n, 12) * 28, 0.09, 'triangle', 0.05, 0.03, 260); },

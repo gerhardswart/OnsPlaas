@@ -10,6 +10,8 @@ import { DecorateScene } from './scenes/DecorateScene';
 import { WashScene } from './scenes/WashScene';
 import { CafeScene } from './scenes/CafeScene';
 import { EggsScene } from './scenes/EggsScene';
+import { StableScene } from './scenes/StableScene';
+import { RideScene } from './scenes/RideScene';
 import { FishingScene } from './scenes/FishingScene';
 import { registerServiceWorker } from './pwa';
 import { watchForUpdates } from './update';
@@ -39,7 +41,13 @@ async function start() {
       zoom: 1 / DPR,
     },
     input: { activePointers: 3 },
-    scene: [BootScene, TitleScene, FarmScene, UIScene, FishingScene, CropSwapScene, KitchenScene, DecorateScene, WashScene, CafeScene, EggsScene],
+    scene: [BootScene, TitleScene, FarmScene, UIScene, FishingScene, CropSwapScene, KitchenScene, DecorateScene, WashScene, CafeScene, EggsScene, StableScene, RideScene],
+  });
+
+  // One picture per batch, as Phaser already does on phones. With more, some graphics chips mix up
+  // which picture a tilted image belongs to and leave holes in it (a jumping horse lost its head).
+  game.events.once(Phaser.Core.Events.READY, () => {
+    if (game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) game.renderer.renderNodes.setMaxParallelTextureUnits(1);
   });
 
   // Handy for testing from the browser console: onsPlaas.store.s shows the farm.

@@ -7,15 +7,16 @@
 import type { Difficulty } from '../settings';
 import type { ItemId } from '../game/items';
 
-export type LiveGame = 'swap' | 'fishing' | 'eggs' | 'kitchen' | 'cafe';
+export type LiveGame = 'swap' | 'fishing' | 'eggs' | 'kitchen' | 'cafe' | 'ride';
 
-export const LIVE_SCENE: Record<LiveGame, string> = { swap: 'CropSwap', fishing: 'Fishing', eggs: 'Eggs', kitchen: 'Kitchen', cafe: 'Cafe' };
+export const LIVE_SCENE: Record<LiveGame, string> = { swap: 'CropSwap', fishing: 'Fishing', eggs: 'Eggs', kitchen: 'Kitchen', cafe: 'Cafe', ride: 'Ride' };
 export const LIVE_NAME: Record<LiveGame, string> = {
   swap: 'Crop Swap',
   fishing: 'a fishing contest',
   eggs: 'Egg Hunt',
   kitchen: 'Kitchen Rush',
   cafe: 'Cat café',
+  ride: 'Horse Jumps',
 };
 
 export interface LivePlayer {
@@ -46,12 +47,16 @@ export interface LiveState {
   herd?: { a: number[][]; e?: number[][] };
   /** Egg Hunt: when the chickens had the meal these eggs came from. */
   meal?: number;
-  /** Egg Hunt: each farmer's position. */
+  /** Egg Hunt and Horse Jumps: each farmer's position. */
   pos?: Record<string, number[]>;
   /** Kitchen Rush: the shared recipe and whose turn it is. */
   cook?: { r: number; step: number; stars: number; order: string[]; prog?: number; needle?: number; zone?: number; by?: Record<string, number> };
   /** Cat café: what each cat ordered, and who brought it. */
   cafe?: { orders: Record<string, string>; served?: Record<string, string> };
+  /** Horse Jumps: which course, the host's horse, and when it was fed (by index, see game/ride.ts). */
+  ride?: { course: number; horse: number; fed: number };
+  /** Horse Jumps: who reached the finish (`pos` holds where each horse is: hundredths of a beat, and how high). */
+  home?: Record<string, boolean>;
   /** Set once by whoever puts the shared reward in the storehouse. */
   rewarded?: boolean;
   result?: Record<string, number>;
@@ -59,7 +64,7 @@ export interface LiveState {
   reward?: Partial<Record<ItemId, number>>;
 }
 
-const GAMES: LiveGame[] = ['swap', 'fishing', 'eggs', 'kitchen', 'cafe'];
+const GAMES: LiveGame[] = ['swap', 'fishing', 'eggs', 'kitchen', 'cafe', 'ride'];
 
 /** A lobby nobody started goes stale after 15 minutes; a game after 30. */
 export function parseLive(raw: unknown, now: number): LiveState | null {
