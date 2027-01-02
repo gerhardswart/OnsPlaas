@@ -9,6 +9,15 @@ teamwork over competition. All characters, art and the world are original.
 
 ## Status
 
+**New: horses and Horse Jumps.** Karamel, Sneeu and Storm live in their own pen, left of the animal pen. Tap the pen or its
+trough to feed one 3 carrots: the whole family can then ride that horse for 1 hour, as often as they like. In Horse Jumps the
+horse runs by itself to the beat of the music. Tap to jump over fences and bales, hold to jump far over water, ride across the
+hay wagon and bounce on mushrooms. Three courses (Farm lane, Forest trail, Palace road), about a minute each, open one
+after another, each with its own tune and 3 golden horseshoes to find. Nobody can lose: on Easy things fall over and hoof prints
+show where to tap, on Normal the horse goes back to the last flag, and on Tricky it runs faster with fewer flags. The first finish
+after each meal brings 1 shiny pebble and 2 baskets of berries. **Play together** puts everyone on the same course with see-through
+horses and no winner, and the gift is doubled when everybody reaches the finish.
+
 **New: a kitchen you walk around in.** Go in at the farmhouse door. Pick a cat treat at the recipe book, then carry it
 from place to place: Koekie (in a chef's hat) runs ahead, and a bubble with a picture hangs over the next place. Stop there
 and a round button opens that step up close. **Chop** at the left table: Koekie throws the food in the air and you swipe
@@ -169,11 +178,13 @@ src/
   art/               palette, characters, buildings, crops, animals, icons (all drawn in code)
   world/map.ts       the farm layout;  world/woods.ts  the Forest, left of the farm
                      world/kitchen.ts  the kitchen, and the table of cooking steps and their places
-                     world/around.ts  walking around the animal pen's fence
+                     world/around.ts  walking around the fences of the animal and horse pens
+  game/ride.ts       Horse Jumps without pictures: the courses, and how the horse runs and jumps
+  rideMusic.ts       the three course tunes
   game/cooking.ts    the recipe that is being baked now, alone or together
   game/              farm state, items and recipes, villagers, family projects, the store that changes the farm
   scenes/            Boot, Title (pick a farmer), Farm, UI overlay, and the mini games:
-                     Fishing, CropSwap, Kitchen (each step is its own file: chopping.ts, spinning.ts, rolling.ts, flipping.ts, ovenWatch.ts), Decorate, Wash, Cafe, Eggs (shared pieces in mini.ts)
+                     Fishing, CropSwap, Kitchen (each step is its own file: chopping.ts, spinning.ts, rolling.ts, flipping.ts, ovenWatch.ts), Decorate, Wash, Cafe, Eggs, Stable (feed a horse, pick a course), Ride (shared pieces in mini.ts)
   sfx.ts             small synthesised sound effects
   net/firebase.ts    Firebase settings and anonymous sign-in
   net/remote.ts      the shared farm, noticeboard and members in the Realtime Database

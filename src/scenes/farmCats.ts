@@ -4,7 +4,7 @@ import { Baked, bake } from '../art/bake';
 import { drawCat, drawGift, drawSulkCloud, drawPurrHeart, drawMoodFace, CatPose } from '../art/cats';
 import { CatId, catDef, CatDef } from '../game/cats';
 import { isSolid, Ground } from '../world/map';
-import { headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
+import { farmWalls, headFor, horsePenWalls, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
 import { store } from '../game/store';
 import { giftReady } from '../game/state';
 import { TREATS } from '../game/items';
@@ -18,6 +18,8 @@ const FOLLOW_STOP = T * 2.6;
 const FOLLOW_START = T * 3.2;
 /** The pen and its fence, for a cat's paws (see `solidAt`). */
 const PEN_WALLS = penWalls(8, 4, -4);
+const HORSE_WALLS = horsePenWalls(8, 4, -4);
+const ALL_WALLS = farmWalls(8, 4, -4);
 
 interface CatView {
   id: CatId;
@@ -339,13 +341,14 @@ export class FarmCats {
       v.walkT = 0;
       return;
     }
-    const end = outOfPen(PEN_WALLS, v.to.x, v.to.y);
+    const out = outOfPen(PEN_WALLS, v.to.x, v.to.y);
+    const end = outOfPen(HORSE_WALLS, out.x, out.y);
     if (Math.hypot(end.x - v.x, end.y - v.y) < 2) {
       v.to = null;
       return;
     }
     // Straight there, or around the animal pen when it is in the way
-    const to = headFor(PEN_WALLS, PEN_CORNERS, v.x, v.y, end);
+    const to = headFor(ALL_WALLS, PEN_CORNERS, v.x, v.y, end);
     const dx = to.x - v.x;
     const dy = to.y - v.y;
     const d = Math.hypot(dx, dy) || 1;

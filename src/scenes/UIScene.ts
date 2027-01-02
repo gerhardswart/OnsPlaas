@@ -1367,7 +1367,7 @@ function whereFrom(id: ItemId) {
   if (id === 'bark') return 'Bark comes from Knorstomp in the Forest';
   if (id === 'prickle') return 'Prickles come from Doringbol in the Forest';
   if (id === 'fluff') return 'Thistle fluff comes from Distelspringer in the Forest';
-  if (id === 'pebble') return 'Shiny pebbles: monsters drop them now and then, and happy cats bring some';
+  if (id === 'pebble') return 'Shiny pebbles: finish a horse ride, beat monsters in the Forest, or keep the cats happy';
   if (id === 'bell') return 'Beat Christoffel in Die Grot for the Golden bell';
   if (id === 'egg') return 'Feed the chickens 4 corn, then find their eggs in the pen';
   if (id === 'wool') return 'Find all the eggs in the pen and the sheep give wool';

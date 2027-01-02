@@ -4,7 +4,7 @@
  * Ground tiles:
  *   T tree (blocks)      . grass             f grass with flowers
  *   P field soil         = path              w pond water (blocks)
- *   r river (blocks)     m locked meadow     N animal pen (fenced, blocks)
+ *   r river (blocks)     m locked meadow     N animal or horse pen (fenced, blocks)
  *   # building footprint (blocks)
  *   b broken bridge (blocks until repaired, later in the game)
  * In the woods (world/woods.ts) there is also:
@@ -49,6 +49,7 @@ export type PropKind =
   | 'sign'
   | 'well'
   | 'trough'
+  | 'horsetrough'
   | 'post'
   | 'campfire'
   | 'stump'
@@ -95,6 +96,7 @@ export const PROPS: Prop[] = [
   { kind: 'bell', x: 14, y: 15, w: 1, h: 1, label: 'Bell: Crop Swap', note: 'Ring the bell for Crop Swap.' },
   { kind: 'well', x: 6, y: 4, w: 1, h: 1, label: 'Well', note: 'Fill your watering can here.' },
   { kind: 'trough', x: 8, y: 13, w: 2, h: 1, label: 'Chicken food', note: 'Feed the chickens 4 corn, then find their eggs in the pen.' },
+  { kind: 'horsetrough', x: 2, y: 13, w: 2, h: 1, label: 'Horse food', note: 'Feed a horse 3 carrots, then ride it.' },
   { kind: 'sign', x: 27, y: 9, w: 1, h: 1, label: 'River meadow', note: 'Fix the bridge to explore the meadow.' },
   { kind: 'post', x: 1, y: 11, w: 1, h: 1, label: 'Forest', note: 'Follow the path left into the Forest.', to: 'woods' },
   { kind: 'post', x: 13, y: 2, w: 1, h: 1, label: 'Die Paleis', note: "Follow the path up to Lord Snorbaard's palace.", to: 'palace' },
@@ -149,6 +151,8 @@ export function arriveAt(map: MapId, from: MapId) {
 export const POND = { x: 19, y: 14, w: 5, h: 4 };
 /** The animal pen. Tap it to start Egg Hunt once the chickens are fed. */
 export const PEN = { x: 7, y: 14, w: 5, h: 4 };
+/** The horse pen, left of it. Tap it to feed the horses and ride them. */
+export const HORSE_PEN = { x: 1, y: 14, w: 5, h: 4 };
 /** The first field. */
 export const FIELD = { x: 3, y: 6, w: 8, h: 5 };
 /** The second field, in the river meadow (opens when the bridge is fixed). */
@@ -208,7 +212,7 @@ export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }
 
   fill(FIELD.x, FIELD.y, FIELD.w, FIELD.h, 'P');
   fill(POND.x, POND.y, POND.w, POND.h, 'w');
-  fill(PEN.x, PEN.y, PEN.w, PEN.h, 'N');
+  for (const p of [PEN, HORSE_PEN]) fill(p.x, p.y, p.w, p.h, 'N');
 
   for (const p of propsFor(open)) {
     if (p.kind === 'sign') continue;
@@ -227,7 +231,7 @@ export function buildGround(open: Unlocks = { bridge: false, greenhouse: false }
 
   // A few trees inside the farm for shade and depth
   for (const [x, y] of [
-    [8, 2], [25, 7], [24, 11], [2, 18 - 1], [12, 17], [17, 16], [25, 16], [1, 9], [20, 8], [7, 12 - 1],
+    [8, 2], [25, 7], [24, 11], [12, 17], [17, 16], [25, 16], [1, 9], [20, 8], [7, 12 - 1],
   ]) {
     if (g[y][x] === '.' || g[y][x] === 'f') g[y][x] = 'T';
   }

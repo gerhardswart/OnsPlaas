@@ -12,13 +12,15 @@ import { rollLoot, BOSS_LOOT } from '../game/monsters';
 import { CookStep, itemName, ItemId, RECIPES, TREATS, TreatKind } from '../game/items';
 import { Design, unpackDesign } from '../game/icing';
 import { drawIcing, drawTop } from '../art/icing';
-import { atFence, headFor, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
-import { BRIDGE, buildGround, isSolid, Ground, HOUSE_DOOR, KITCHEN_DOOR_COL, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
+import { atFence, farmWalls, headFor, horsePenWalls, outOfPen, penWalls, PEN_CORNERS } from '../world/around';
+import { BRIDGE, buildGround, isSolid, Ground, HOUSE_DOOR, KITCHEN_DOOR_COL, MAP_W, MAP_H, PROPS, propsFor, unlockSig, PEN, HORSE_PEN, FIELD, MEADOW_FIELD, SPAWN, Prop, hash, Unlocks, MapId, EXITS, arriveAt } from '../world/map';
 import { HENS, WATER_MAX, currentBuild, pilesOf } from '../game/state';
 import { buildWoods, WOODS_PROPS } from '../world/woods';
 import { buildPalace, palaceProps } from '../world/palace';
 import { buildKitchen, KITCHEN_PROPS, KOEKIE_DECO, KOEKIE_HOME, STEPS } from '../world/kitchen';
 import { drawPile } from '../art/dishes';
+import { drawHorse, drawHorseTrough, drawShoe, HORSE_BOX, HorsePose } from '../art/horse';
+import { HorseId, HORSES } from '../game/ride';
 import { CHEF_BOX, ChefPose, drawChef, drawDish, drawKitchenProp, drawRoom, ROOM_BOX } from '../art/kitchen';
 import { cooking } from '../game/cooking';
 import type { KitchenData } from './KitchenScene';
@@ -69,6 +71,8 @@ const T = TILE;
 const RADIUS = T * 0.28;
 /** The pen and its fence, for a farmer's feet (see `blocked`). */
 const PEN_WALLS = penWalls(RADIUS, RADIUS * 0.6, RADIUS * 0.4);
+const HORSE_WALLS = horsePenWalls(RADIUS, RADIUS * 0.6, RADIUS * 0.4);
+const ALL_WALLS = farmWalls(RADIUS, RADIUS * 0.6, RADIUS * 0.4);
 /** The joystick circle, in CSS pixels: its size, the wiggle it ignores, and how long a press still counts as a tap. */
 const STICK_R = 54;
 const STICK_DEAD = 8;
@@ -95,7 +99,8 @@ type Job =
   | { kind: 'cat'; id: CatId; rect: Rect }
   | { kind: 'gift'; id: CatId; rect: Rect }
   | { kind: 'pond'; rect: Rect }
-  | { kind: 'pen'; rect: Rect };
+  | { kind: 'pen'; rect: Rect }
+  | { kind: 'horses'; rect: Rect };
 
 /** What the farmer stands by: its buttons (a cat) or the build that Lord Snorbaard wants (him, or the place it goes) are shown beside it. */
 export type Near = { kind: 'cat'; id: CatId } | { kind: 'build' | 'shed' | 'book' | 'deco' | 'wash' | 'cafe'; rect: Rect } | { kind: 'step'; step: CookStep; rect: Rect };
@@ -105,7 +110,7 @@ const LEAVE = T * 2;
 
 interface Animal {
   g: Baked;
-  kind: 'chicken' | 'sheep';
+  kind: 'chicken' | 'sheep' | HorseId;
   x: number;
   y: number;
   vx: number;
@@ -113,6 +118,8 @@ interface Animal {
   wait: number;
   walkT: number;
   frame: number;
+  /** A horse that stands still: has it got its head down to graze? */
+  graze?: boolean;
 }
 
 interface PlotView {
@@ -149,6 +156,7 @@ export class FarmScene extends Phaser.Scene {
   private plots: PlotView[] = [];
   /** The chickens' trough and nest, and the bubble above it when it can be used. */
   private trough: { g: Baked; marker: Baked; y: number } | null = null;
+  private horseTrough: { g: Baked; marker: Baked; y: number } | null = null;
   private bubble?: Phaser.GameObjects.Container;
   /** In the kitchen: Koekie, the picture over the next place to go, and the food that hops while someone is busy there. */
   private helper: { g: Baked; x: number; y: number; walkT: number } | null = null;
@@ -227,6 +235,7 @@ export class FarmScene extends Phaser.Scene {
     this.animals = [];
     this.plots = [];
     this.trough = null;
+    this.horseTrough = null;
     this.helper = null;
     this.nextSign = null;
     this.plates = null;
@@ -292,6 +301,7 @@ export class FarmScene extends Phaser.Scene {
       }
       this.refreshPlots();
       this.refreshTrough();
+      this.refreshHorseTrough();
       this.cats?.sync();
     };
     store.on('change', onChange);
@@ -309,6 +319,12 @@ export class FarmScene extends Phaser.Scene {
         const g = new Baked(this, p.x * T, p.y * T).setDepth((p.y + p.h) * T - 2);
         this.trough = { g, marker: new Baked(this, p.x * T, p.y * T).setDepth(9000), y: p.y * T };
         this.refreshTrough();
+        continue;
+      }
+      if (p.kind === 'horsetrough') {
+        const g = new Baked(this, p.x * T, p.y * T).setDepth((p.y + p.h) * T - 2);
+        this.horseTrough = { g, marker: new Baked(this, p.x * T, p.y * T).setDepth(9000), y: p.y * T };
+        this.refreshHorseTrough();
         continue;
       }
       const fixed = p.kind === 'greenhouse' && this.open.greenhouse;
@@ -455,12 +471,30 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
-  /** The farm's animal pen and its animals. */
+  /** The farm's two pens and their animals. */
   private buildFarmBits() {
     const pen = { x: (PEN.x - 1) * T, y: (PEN.y - 1) * T, w: (PEN.w + 2) * T, h: (PEN.h + 2) * T };
     baked(this, 'penFence', pen, this.res, drawPenFence).setDepth(PEN.y * T + 2);
     // The front fence stands in front of the animals
     baked(this, 'penFront', pen, this.res, drawPenFront).setDepth((PEN.y + PEN.h) * T);
+
+    const stable = { x: (HORSE_PEN.x - 1) * T, y: (HORSE_PEN.y - 1) * T, w: (HORSE_PEN.w + 2) * T, h: (HORSE_PEN.h + 2) * T };
+    baked(this, 'horseFence', stable, this.res, (g) => drawPenFence(g, HORSE_PEN)).setDepth(HORSE_PEN.y * T + 2);
+    baked(this, 'horseFront', stable, this.res, (g) => drawPenFront(g, HORSE_PEN)).setDepth((HORSE_PEN.y + HORSE_PEN.h) * T);
+    HORSES.forEach((h, i) => {
+      this.animals.push({
+        g: new Baked(this),
+        kind: h.id,
+        x: (HORSE_PEN.x + [1.2, 3.8, 2.2][i]) * T,
+        y: (HORSE_PEN.y + [1.5, 2.4, 3.6][i]) * T,
+        vx: 0,
+        vy: 0,
+        wait: 1 + Math.random() * 3,
+        walkT: 0,
+        frame: -1,
+        graze: i === 2,
+      });
+    });
 
     for (let i = 0; i < 6; i++) {
       this.animals.push({
@@ -695,7 +729,7 @@ export class FarmScene extends Phaser.Scene {
     for (const o of this.others.values()) {
       const sp = o.sprite;
       const far = Math.hypot(o.tx - sp.x, o.ty - sp.y);
-      const to = this.onFarm ? headFor(PEN_WALLS, PEN_CORNERS, sp.x, sp.y, { x: o.tx, y: o.ty }) : { x: o.tx, y: o.ty };
+      const to = this.onFarm ? headFor(ALL_WALLS, PEN_CORNERS, sp.x, sp.y, { x: o.tx, y: o.ty }) : { x: o.tx, y: o.ty };
       const dx = to.x - sp.x;
       const dy = to.y - sp.y;
       const d = Math.hypot(dx, dy);
@@ -770,6 +804,26 @@ export class FarmScene extends Phaser.Scene {
         g.fillStyle(0xf3dcc0, 1);
         g.fillEllipse(x, -T * 0.16, 11, 15);
       }
+    });
+  }
+
+  /** The horses' trough, with a bubble above it: a horseshoe when there is a horse to ride, a carrot when they are all hungry. */
+  private refreshHorseTrough() {
+    const t = this.horseTrough;
+    if (!t) return;
+    const fed = HORSES.some((h) => store.rideLeft(h.id) > 0);
+    t.g.show(`horsetrough:${fed}`, { x: -T * 0.5, y: -T * 0.5, w: T * 3, h: T * 2 }, this.res, (g) => drawHorseTrough(g, fed));
+    t.marker.show(`horsetrough:want:${fed}`, { x: -T * 0.5, y: -T, w: T * 3, h: T * 2 }, this.res, (g) => {
+      const y = -T * 0.16;
+      g.fillStyle(C.cream, 0.95);
+      g.fillCircle(T, y, 13);
+      g.fillTriangle(T - 5, y + 11, T + 5, y + 11, T, y + 18);
+      if (fed) return drawShoe(g, T, y, 7);
+      g.fillStyle(C.leaf, 1);
+      g.fillTriangle(T - 6, y - 9, T - 1, y - 9, T, y - 2);
+      g.fillTriangle(T + 6, y - 9, T + 1, y - 9, T, y - 2);
+      g.fillStyle(C.carrot, 1);
+      g.fillTriangle(T - 5, y - 3, T + 5, y - 3, T, y + 10);
     });
   }
 
@@ -860,7 +914,11 @@ export class FarmScene extends Phaser.Scene {
       const sign = PROPS.find((q) => q.kind === 'sign')!;
       this.startJob({ kind: 'prop', prop: sign, rect: { x: tx * T, y: ty * T, w: T, h: T } });
     } else if (this.ground[ty]?.[tx] === 'w') this.startJob({ kind: 'pond', rect: { x: tx * T, y: ty * T, w: T, h: T } });
-    else if (this.onFarm && this.ground[ty]?.[tx] === 'N') this.startJob({ kind: 'pen', rect: { x: PEN.x * T, y: PEN.y * T, w: PEN.w * T, h: PEN.h * T } });
+    else if (this.onFarm && this.ground[ty]?.[tx] === 'N') {
+      const p = inHorsePen(tx) ? HORSE_PEN : PEN;
+      const rect = { x: p.x * T, y: p.y * T, w: p.w * T, h: p.h * T };
+      this.startJob(p === PEN ? { kind: 'pen', rect } : { kind: 'horses', rect });
+    }
     else return false;
     return true;
   }
@@ -973,7 +1031,7 @@ export class FarmScene extends Phaser.Scene {
       const dy = this.player.y - py;
       const d = Math.hypot(dx, dy) || 1;
       const spot = { x: px + (dx / d) * T * 0.55, y: py + (dy / d) * T * 0.55 };
-      this.setTarget(...(job.kind === 'pen' ? atFence(PEN_WALLS, spot) : ([spot.x, spot.y] as const)));
+      this.setTarget(...(job.kind === 'pen' ? atFence(PEN_WALLS, spot) : job.kind === 'horses' ? atFence(HORSE_WALLS, spot) : ([spot.x, spot.y] as const)));
     }
     this.highlight.clear();
     this.highlight.lineStyle(2.5, C.cream, 0.95);
@@ -1044,6 +1102,7 @@ export class FarmScene extends Phaser.Scene {
     if (job.kind === 'plot') this.usePlot(job.tx, job.ty);
     else if (job.kind === 'pond') this.goMini('Fishing');
     else if (job.kind === 'pen') this.usePen();
+    else if (job.kind === 'horses') this.goMini('Stable');
     else if (job.kind === 'cat') this.meetCat(job.id);
     else if (job.kind === 'gift') this.pickGift(job.id);
     else this.useProp(job.prop);
@@ -1070,7 +1129,7 @@ export class FarmScene extends Phaser.Scene {
     const hy = Math.floor((this.player.y - 4) / T);
     if (store.plot(hx, hy)) return this.usePlot(hx, hy);
     if (this.ground[ty]?.[tx] === 'w') return this.goMini('Fishing');
-    if (this.ground[ty]?.[tx] === 'N') return this.usePen();
+    if (this.ground[ty]?.[tx] === 'N') return inHorsePen(tx) ? this.goMini('Stable') : this.usePen();
   }
 
   /** Draw the seed bag or watering can in the farmer's hand, on the side they face. */
@@ -1739,6 +1798,8 @@ export class FarmScene extends Phaser.Scene {
         return this.fillCan(p, true);
       case 'trough':
         return this.useTrough(p);
+      case 'horsetrough':
+        return this.goMini('Stable');
       case 'house':
         return this.goMap('kitchen');
       case 'book':
@@ -1788,7 +1849,7 @@ export class FarmScene extends Phaser.Scene {
   }
 
   /** Open a mini game on top of the farm. The farm waits, paused, until it closes. */
-  goMini(key: 'Fishing' | 'Kitchen' | 'Decorate' | 'Wash' | 'Cafe' | 'Eggs' | 'CropSwap', data?: { join?: boolean } | KitchenData) {
+  goMini(key: 'Fishing' | 'Kitchen' | 'Decorate' | 'Wash' | 'Cafe' | 'Eggs' | 'CropSwap' | 'Stable' | 'Ride', data?: { join?: boolean } | KitchenData) {
     this.near = null;
     this.ui.showNear(null, null);
     this.stick = null;
@@ -1839,9 +1900,11 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
-  /** On the farm, a spot inside the pen moves to just outside its fence. */
+  /** On the farm, a spot inside one of the pens moves to just outside its fence. */
   private aroundPen(x: number, y: number) {
-    return this.onFarm ? outOfPen(PEN_WALLS, x, y) : { x, y };
+    if (!this.onFarm) return { x, y };
+    const at = outOfPen(PEN_WALLS, x, y);
+    return outOfPen(HORSE_WALLS, at.x, at.y);
   }
 
   private setTarget(wx: number, wy: number) {
@@ -1932,9 +1995,9 @@ export class FarmScene extends Phaser.Scene {
         this.marker.clear();
         if (this.job) this.doJob();
       } else {
-        // Straight there, or around the animal pen when it is in the way
+        // Straight there, or around the pens when they are in the way
         while (this.route.length && Math.hypot(this.route[0].x - this.player.x, this.route[0].y - this.player.y) < 5) this.route.shift();
-        const to = this.route[0] ?? (this.onFarm ? headFor(PEN_WALLS, PEN_CORNERS, this.player.x, this.player.y, this.target) : this.target);
+        const to = this.route[0] ?? (this.onFarm ? headFor(ALL_WALLS, PEN_CORNERS, this.player.x, this.player.y, this.target) : this.target);
         dx = to.x - this.player.x;
         dy = to.y - this.player.y;
       }
@@ -2014,6 +2077,7 @@ export class FarmScene extends Phaser.Scene {
     for (const v of this.plots) v.marker.y = v.ty * T + bob;
 
     if (this.trough) this.trough.marker.y = this.trough.y + bob;
+    if (this.horseTrough) this.horseTrough.marker.y = this.horseTrough.y + bob;
 
     const eating = this.trough && store.hens() === 'eating';
     for (const a of this.animals) this.updateAnimal(a, dt, !!eating);
@@ -2050,9 +2114,12 @@ export class FarmScene extends Phaser.Scene {
 
   private updateAnimal(a: Animal, dt: number, eating: boolean) {
     a.wait -= dt;
+    const small = a.kind === 'chicken' || a.kind === 'sheep';
+    const pen = small ? PEN : HORSE_PEN;
     if (a.wait <= 0) {
-      a.wait = 0.8 + Math.random() * 2.2;
-      const still = Math.random() < 0.4;
+      a.wait = (small ? 0.8 : 2) + Math.random() * 2.2;
+      const still = Math.random() < (small ? 0.4 : 0.65);
+      a.graze = !small && still && Math.random() < 0.5;
       const ang = Math.random() * Math.PI * 2;
       const sp = (a.kind === 'chicken' ? 0.9 : 0.5) * T * (still ? 0 : 1);
       a.vx = Math.cos(ang) * sp;
@@ -2069,10 +2136,11 @@ export class FarmScene extends Phaser.Scene {
         a.wait = near ? 1.5 + Math.random() * 3 : d / pace;
       }
     }
-    const minX = (PEN.x + 0.5) * T;
-    const maxX = (PEN.x + PEN.w - 0.5) * T;
-    const minY = (PEN.y + 0.6) * T;
-    const maxY = (PEN.y + PEN.h - 0.2) * T;
+    const side = small ? 0.5 : 1.15;
+    const minX = (pen.x + side) * T;
+    const maxX = (pen.x + pen.w - side) * T;
+    const minY = (pen.y + (small ? 0.6 : 1.3)) * T;
+    const maxY = (pen.y + pen.h - 0.2) * T;
     a.x += a.vx * dt;
     a.y += a.vy * dt;
     if (a.x < minX || a.x > maxX) {
@@ -2084,17 +2152,29 @@ export class FarmScene extends Phaser.Scene {
       a.y = Phaser.Math.Clamp(a.y, minY, maxY);
     }
     const moving = Math.abs(a.vx) + Math.abs(a.vy) > 1;
-    a.walkT = moving ? a.walkT + dt * 6 : 0;
-    const frame = Math.floor(a.walkT) % 2;
+    a.walkT = moving ? a.walkT + dt * (small ? 6 : 4) : 0;
+    const frame = moving || small ? Math.floor(a.walkT) % 2 : a.graze ? 3 : 2;
     if (frame !== a.frame) {
       a.frame = frame;
       const box = { x: -T, y: -T * 1.5, w: T * 2, h: T * 2 };
-      a.g.show(`${a.kind}:${frame}`, box, this.res, (g) => (a.kind === 'chicken' ? drawChicken(g, frame) : drawSheep(g, frame)));
+      const { kind } = a;
+      if (kind !== 'chicken' && kind !== 'sheep') {
+        const pose = (['walk0', 'walk1', 'stand', 'eat'] as HorsePose[])[frame];
+        a.g.show(`horse:${kind}:${pose}`, HORSE_BOX, this.res, (g) => drawHorse(g, kind, pose));
+      } else a.g.show(`${a.kind}:${frame}`, box, this.res, (g) => (a.kind === 'chicken' ? drawChicken(g, frame) : drawSheep(g, frame)));
     }
-    if (Math.abs(a.vx) > 1) a.g.setArtScale(a.vx < 0 ? -1 : 1, 1);
+    const k = small ? 1 : HORSE_SIZE;
+    if (Math.abs(a.vx) > 1) a.g.setArtScale(a.vx < 0 ? -k : k, k);
+    else if (!small && a.g.scaleX > 0) a.g.setArtScale(k);
     a.g.setPosition(a.x, a.y).setDepth(a.y);
   }
 }
+
+/** How big the horses are on the farm. */
+const HORSE_SIZE = 0.62;
+
+/** The pens are side by side: is this column in the left one? */
+const inHorsePen = (tx: number) => tx < HORSE_PEN.x + HORSE_PEN.w;
 
 function fmt(sec: number) {
   const m = Math.floor(sec / 60);

@@ -62,7 +62,7 @@ export const CATS: CatDef[] = [
     coat: { body: 0x3a3440, dark: 0x25212a, belly: 0x4a4352, eye: 0xf2d43b, pattern: 'plain' },
     personality: 'shy',
     fav: 'custard',
-    home: { x: 5.2, y: 17.6 },
+    home: { x: 13.4, y: 17.5 },
     pace: 1,
   },
   {

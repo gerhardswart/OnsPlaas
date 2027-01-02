@@ -35,7 +35,14 @@ import {
   eggsLeftOn,
   gatherEggsOn,
   LAY_MS,
+  rideLeft,
+  feedHorseOn,
+  courseOpen,
+  courseDoneOn,
+  rideGiftOn,
+  HORSE_CARROTS,
 } from './state';
+import { CourseId, courseOf, HorseId, horseName, HORSES } from './ride';
 import { PROJECTS, ProjectId, projectDef } from './projects';
 import { Recipe } from './items';
 import { STORAGE } from '../config';
@@ -506,8 +513,8 @@ class Store extends Phaser.Events.EventEmitter {
   /** Call regularly: moves crops on by the clock (on this device's copy). */
   tick() {
     if (growAll(this.s, this.now())) this.changed();
-    // Cats' moods drop, and gifts and eggs appear by the clock: redraw when that happens
-    const sig = `${this.catSig()}|${this.hens()}`;
+    // Cats' moods drop, gifts and eggs appear and horses get hungry by the clock: redraw when that happens
+    const sig = `${this.catSig()}|${this.hens()}|${HORSES.map((h) => (this.rideLeft(h.id) > 0 ? 1 : 0)).join('')}`;
     if (sig !== this.lastCatSig) {
       this.lastCatSig = sig;
       this.emit('change', this.s);
@@ -791,6 +798,42 @@ class Store extends Phaser.Events.EventEmitter {
     return got;
   }
 
+  /** How long this horse can still be ridden (ms), 0 when it is hungry. */
+  rideLeft(id: HorseId) {
+    return rideLeft(this.s, id, this.now());
+  }
+
+  /** Give a horse its carrots. Returns false when there are too few, or someone else just fed it. */
+  feedHorse(id: HorseId) {
+    let ok = false;
+    this.apply((s, now) => {
+      const fed = feedHorseOn(s, id, now);
+      if (s === this.s) ok = fed;
+    });
+    if (ok) this.event(`fed ${horseName(id)} ${HORSE_CARROTS} carrots. Who wants to ride?`);
+    return ok;
+  }
+
+  courseOpen(i: number) {
+    return courseOpen(this.s, i);
+  }
+
+  /** Reached the finish of a course. */
+  courseDone(id: CourseId, shoes: number, horse: HorseId) {
+    this.apply((s, now) => courseDoneOn(s, id, shoes, now));
+    this.event(`rode ${horseName(horse)} to the finish of ${courseOf(id)!.name}`);
+  }
+
+  /** The gift of a finished ride (2: the family finished together). Returns how many gifts it brought. */
+  rideGift(horse: HorseId, fed: number, n: number) {
+    let got = 0;
+    this.apply((s) => {
+      const k = rideGiftOn(s, horse, fed, n);
+      if (s === this.s) got = k;
+    });
+    return got;
+  }
+
   mood(id: CatId) {
     return moodOf(this.s, id, this.now());
   }
@@ -816,7 +859,7 @@ class Store extends Phaser.Events.EventEmitter {
 }
 
 function gameName(g: LiveGame) {
-  return { swap: 'Crop Swap', fishing: 'a fishing contest', eggs: 'Egg Hunt', kitchen: 'Kitchen Rush', cafe: 'Cat café' }[g];
+  return { swap: 'Crop Swap', fishing: 'a fishing contest', eggs: 'Egg Hunt', kitchen: 'Kitchen Rush', cafe: 'Cat café', ride: 'Horse Jumps' }[g];
 }
 
 export const store = new Store();

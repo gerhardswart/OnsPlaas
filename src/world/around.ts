@@ -1,11 +1,12 @@
 /**
- * Walking around a fenced box instead of through it: the farm's animal pen.
+ * Walking around a fenced box instead of through it: the farm's animal pen and the horse pen.
  * A box holds every spot where a body's feet would be in (or on) the fence. Its edges are free to stand on.
  */
 import { TILE as T } from '../config';
-import { PEN, PROPS } from './map';
+import { HORSE_PEN, PEN, PROPS } from './map';
 
 const TROUGH = PROPS.find((p) => p.kind === 'trough')!;
+const HORSE_TROUGH = PROPS.find((p) => p.kind === 'horsetrough')!;
 const BELL = PROPS.find((p) => p.kind === 'bell')!;
 
 export interface Box {
@@ -39,6 +40,19 @@ export const penWalls = (side: number, up: number, down: number) => [
   tiles(BELL, side, up, down),
 ];
 
+/** The horse pen and its trough. The trees along the edge of the farm stand against its left side, so nobody goes around there. */
+export const horsePenWalls = (side: number, up: number, down: number) => [
+  { ...tiles(HORSE_PEN, side, up, down), x0: -2 * T },
+  tiles(HORSE_TROUGH, side, up, down),
+];
+
+/** Everything to walk around on the farm: both pens first, then what stands against them. */
+export const farmWalls = (side: number, up: number, down: number) => {
+  const [pen, ...rest] = penWalls(side, up, down);
+  const [horses, trough] = horsePenWalls(side, up, down);
+  return [pen, horses, ...rest, trough];
+};
+
 /** The spots to walk by when going around the farm pen (clear of the trough above it and the tree on its right), and around the bell. */
 export const PEN_CORNERS: Spot[] = [
   { x: (PEN.x - 0.5) * T, y: (PEN.y - 1.5) * T },
@@ -47,6 +61,7 @@ export const PEN_CORNERS: Spot[] = [
   { x: (PEN.x - 0.5) * T, y: (PEN.y + PEN.h + 0.5) * T },
   { x: (BELL.x + 1.5) * T, y: (BELL.y - 0.5) * T },
   { x: (BELL.x + 1.5) * T, y: (BELL.y + 1.5) * T },
+  { x: (HORSE_TROUGH.x - 0.5) * T, y: (HORSE_TROUGH.y - 0.5) * T },
 ];
 
 const inBox = (b: Box, x: number, y: number) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1;
@@ -67,9 +82,9 @@ export function outOfPen([b, trough]: Box[], x: number, y: number): Spot {
 }
 
 /** A spot by the pen's fence that the trough or the tree takes up moves to a free one beside it, still at the fence. */
-export function atFence([, trough, tree]: Box[], { x, y }: Spot): [number, number] {
-  if (inBox(tree, x, y)) return [x, tree.y0 - 0.5];
-  if (!inBox(trough, x, y)) return [x, y];
+export function atFence([, trough, tree]: (Box | undefined)[], { x, y }: Spot): [number, number] {
+  if (tree && inBox(tree, x, y)) return [x, tree.y0 - 0.5];
+  if (!trough || !inBox(trough, x, y)) return [x, y];
   return [x - trough.x0 < trough.x1 - x ? trough.x0 - 0.5 : trough.x1 + 0.5, y];
 }
 
@@ -92,7 +107,7 @@ function crosses(b: Box, ax: number, ay: number, bx: number, by: number) {
 
 /**
  * Where to head now to reach a spot: straight there, or by the corners of the shortest way around the boxes.
- * If there is no way around them all, only the first box (the pen) counts.
+ * If there is no way around them all, only the first two (the pens) count, and then only the first.
  */
 export function headFor(boxes: Box[], corners: Spot[], x: number, y: number, to: Spot): Spot {
   const shut = (a: Spot, c: Spot) => boxes.some((b) => crosses(b, a.x, a.y, c.x, c.y));
@@ -100,18 +115,25 @@ export function headFor(boxes: Box[], corners: Spot[], x: number, y: number, to:
   if (!shut(at, to)) return to;
   let best = to;
   let len = Infinity;
-  for (const c of corners) {
-    const first = Math.hypot(c.x - x, c.y - y);
-    if (first < 1 || shut(at, c)) continue;
-    // From this corner straight on, or by one more corner
-    for (const n of corners) {
-      if (shut(c, n) || shut(n, to)) continue;
-      const total = first + Math.hypot(n.x - c.x, n.y - c.y) + Math.hypot(to.x - n.x, to.y - n.y);
-      if (total < len) {
-        len = total;
-        best = c;
+  const gap = (a: Spot, c: Spot) => Math.hypot(c.x - a.x, c.y - a.y);
+  // By one or two corners, and from a tight spot (beside the horses' trough) by three
+  for (const far of [false, true]) {
+    if (len < Infinity) break;
+    for (const c of corners) {
+      const first = gap(at, c);
+      if (first < 1 || shut(at, c)) continue;
+      for (const m of far ? corners : [c]) {
+        if (shut(c, m)) continue;
+        for (const n of corners) {
+          if (shut(m, n) || shut(n, to)) continue;
+          const total = first + gap(c, m) + gap(m, n) + gap(n, to);
+          if (total < len) {
+            len = total;
+            best = c;
+          }
+        }
       }
     }
   }
-  return len === Infinity && boxes.length > 1 ? headFor(boxes.slice(0, 1), corners, x, y, to) : best;
+  return len === Infinity && boxes.length > 1 ? headFor(boxes.slice(0, boxes.length > 2 ? 2 : 1), corners, x, y, to) : best;
 }

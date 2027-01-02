@@ -16,7 +16,7 @@ export const BAR = EIGHTH * 8;
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 const NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 /** "F#4" -> MIDI number. */
-function midi(n: string) {
+export function midi(n: string) {
   const m = /^([A-G])(#|b)?(\d)$/.exec(n)!;
   return 12 * (Number(m[3]) + 1) + NAMES[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
 }
@@ -163,7 +163,7 @@ function send(bus: Bus, node: AudioNode, wet = 1) {
 }
 
 /** A mellow electric piano: a sine bell with a soft FM "tine" at the start. */
-function keys(bus: Bus, m: number, t: number, dur: number, vol: number) {
+export function keys(bus: Bus, m: number, t: number, dur: number, vol: number) {
   const { ctx } = bus;
   const f = mtof(m);
   const car = ctx.createOscillator();
@@ -190,7 +190,7 @@ function keys(bus: Bus, m: number, t: number, dur: number, vol: number) {
 }
 
 /** A soft wooden flute: a pure tone with a gentle swell and a slow vibrato. */
-function flute(bus: Bus, m: number, t: number, dur: number, vol: number) {
+export function flute(bus: Bus, m: number, t: number, dur: number, vol: number) {
   const { ctx } = bus;
   const f = mtof(m);
   const o = ctx.createOscillator();
@@ -224,7 +224,7 @@ function flute(bus: Bus, m: number, t: number, dur: number, vol: number) {
 }
 
 /** A plucked harp or nylon string: a bright attack that quickly mellows. */
-function pluck(bus: Bus, m: number, t: number, vol: number, ring = 1.4) {
+export function pluck(bus: Bus, m: number, t: number, vol: number, ring = 1.4) {
   const { ctx } = bus;
   const o = ctx.createOscillator();
   o.type = 'triangle';
@@ -245,7 +245,7 @@ function pluck(bus: Bus, m: number, t: number, vol: number, ring = 1.4) {
 }
 
 /** A round, soft bass (with a touch of overtone so small phone speakers still carry it). */
-function bass(bus: Bus, m: number, t: number, dur: number, vol: number) {
+export function bass(bus: Bus, m: number, t: number, dur: number, vol: number) {
   const { ctx } = bus;
   const o = ctx.createOscillator();
   o.type = 'triangle';
@@ -266,7 +266,7 @@ function bass(bus: Bus, m: number, t: number, dur: number, vol: number) {
 }
 
 /** A warm string pad holding the chord for a bar. */
-function pad(bus: Bus, notes: number[], t: number, dur: number, vol: number) {
+export function pad(bus: Bus, notes: number[], t: number, dur: number, vol: number) {
   const { ctx } = bus;
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
@@ -313,7 +313,7 @@ function mew(bus: Bus, m: number, t: number, vol: number) {
 }
 
 /** A very soft shaker tick. */
-function shaker(bus: Bus, t: number, vol: number) {
+export function shaker(bus: Bus, t: number, vol: number) {
   const { ctx } = bus;
   const src = ctx.createBufferSource();
   src.buffer = bus.noise;

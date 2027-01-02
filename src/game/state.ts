@@ -2,6 +2,7 @@ import { CropKind, CROP_DEFS, ITEM_IDS, ItemId, OLD_MEALS, TreatKind, isTreat } 
 import { CATS, CatId, catDef, STARTER_CATS, MOOD_MAX, MOOD_STEP_MS, HAPPY, OKAY, PET_MS, GIFT_MS, GIFTS, GIFT_COUNT } from './cats';
 import { Design, DECORATE, DESIGN_MAX, readDesigns } from './icing';
 import { FIELD, MEADOW_FIELD, Unlocks } from '../world/map';
+import { CourseId, COURSES, HorseId, HORSES } from './ride';
 import { GREENHOUSE_SPEED, PROJECTS, ProjectId, projectDef, POST_PACE, PALACE_PACE } from './projects';
 
 /**
@@ -47,6 +48,10 @@ export interface FarmState {
    * rebuilds `hens` from the parts it knows, which would bring found eggs back.
    */
   found?: { at: number; n: number };
+  /** Each horse's last meal, and how many gifts of it the family already got (see GIFTS_MAX). */
+  horses?: Partial<Record<HorseId, { at: number; got?: number }>>;
+  /** Horse Jumps: the courses the family finished, and the golden horseshoes found on each (as bits). */
+  courses?: Partial<Record<CourseId, { done?: number; shoes?: number }>>;
   /** The newest design in icing for each kind of treat (game/icing.ts). The next cat to get that treat sees it. */
   deco?: Partial<Record<TreatKind, Design>>;
   /** Treats baked since the plates were last washed (see WASH_EVERY). Older versions leave it alone. */
@@ -78,6 +83,14 @@ export const EGGS_EACH = 2;
 export const HUNT_WOOL = 2;
 /** How long after a meal the eggs are ready (ms). */
 export const LAY_MS = 3 * 60 * 1000;
+
+/** What a horse eats, and how long the family can ride it after that (ms). */
+export const HORSE_CARROTS = 3;
+export const RIDE_MS = 60 * 60 * 1000;
+/** What a horse brings home from the first finished ride after a meal. */
+export const RIDE_GIFT: Partial<Record<ItemId, number>> = { pebble: 1, berry: 2 };
+/** One gift for each meal, and one more when the family finished a ride together. */
+const GIFTS_MAX = 2;
 
 export const plotKey = (x: number, y: number) => `${x},${y}`;
 
@@ -188,6 +201,22 @@ export function normalise(raw: unknown): FarmState | null {
   const found = r.found;
   delete s.found;
   if (s.hens && found?.at === s.hens.at && typeof found.n === 'number') s.found = { at: found.at, n: found.n };
+  // The horses' meals and the courses
+  const horses: NonNullable<FarmState['horses']> = {};
+  for (const { id } of HORSES) {
+    const h = r.horses?.[id];
+    if (typeof h?.at === 'number') horses[id] = typeof h.got === 'number' ? { at: h.at, got: h.got } : { at: h.at };
+  }
+  delete s.horses;
+  if (Object.keys(horses).length) s.horses = horses;
+  const courses: NonNullable<FarmState['courses']> = {};
+  for (const { id } of COURSES) {
+    const c = r.courses?.[id];
+    if (!c) continue;
+    courses[id] = { ...(typeof c.done === 'number' && { done: c.done }), ...(typeof c.shoes === 'number' && { shoes: c.shoes & 7 }) };
+  }
+  delete s.courses;
+  if (Object.keys(courses).length) s.courses = courses;
   // Only keep plots that still exist on the map
   for (const k of Object.keys(s.plots)) {
     const p = r.plots?.[k];
@@ -289,6 +318,46 @@ export function gatherEggsOn(s: FarmState, at: number, count: number, now: numbe
     delete s.found;
   } else s.found = { at, n: s.hens.n * EGGS_EACH - left + egg };
   return { egg, wool };
+}
+
+// ---------- Horses ----------
+
+/** How long this horse can still be ridden (ms). 0: it is hungry. */
+export function rideLeft(s: FarmState, id: HorseId, now: number) {
+  const h = s.horses?.[id];
+  return h ? Math.max(0, h.at + RIDE_MS - now) : 0;
+}
+
+/** Give a hungry horse its carrots. */
+export function feedHorseOn(s: FarmState, id: HorseId, now: number) {
+  if (rideLeft(s, id, now) > 0 || s.store.carrot < HORSE_CARROTS) return false;
+  s.store.carrot -= HORSE_CARROTS;
+  (s.horses ??= {})[id] = { at: now };
+  return true;
+}
+
+/** The first course is always open, the others when the family finished the one before. */
+export const courseOpen = (s: FarmState, i: number) => i === 0 || !!s.courses?.[COURSES[i - 1].id]?.done;
+
+/** Someone reached the finish: remember it, with the horseshoes they found. */
+export function courseDoneOn(s: FarmState, id: CourseId, shoes: number, now: number) {
+  const c = ((s.courses ??= {})[id] ??= {});
+  c.done ??= now;
+  if (shoes) c.shoes = (c.shoes ?? 0) | shoes;
+}
+
+/**
+ * The gift for a finished ride, up to `n` for the meal of time `fed`. Counted on the meal, so players who finish at
+ * the same moment cannot double it. Returns how many gifts this ride brought.
+ */
+export function rideGiftOn(s: FarmState, id: HorseId, fed: number, n: number) {
+  const h = s.horses?.[id];
+  if (!h || h.at !== fed) return 0;
+  const more = Math.max(0, Math.min(n, GIFTS_MAX) - (h.got ?? 0));
+  if (!more) return 0;
+  h.got = (h.got ?? 0) + more;
+  for (const [item, k] of Object.entries(RIDE_GIFT)) addItemOn(s, item as ItemId, k * more);
+  return more;
 }
 
 // ---------- Cats ----------
